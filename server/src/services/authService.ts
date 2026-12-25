@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs';
 import { getAllowedOrigins, getEnv } from '../config/env';
+import { Invitation } from '../models/Invitation';
 import { Project } from '../models/Project';
 import { Subscription } from '../models/Subscription';
+import { Task } from '../models/Task';
 import { User, pickAvatarColor, type IUser } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember } from '../models/WorkspaceMember';
@@ -233,14 +235,17 @@ export async function deleteUserAccount(userId: string, password: string) {
 
   const ownedIds = ownedWorkspaces.map((ws) => ws._id);
   if (ownedIds.length > 0) {
+    await Task.deleteMany({ workspaceId: { $in: ownedIds } });
+    await Invitation.deleteMany({ workspaceId: { $in: ownedIds } });
     await Project.deleteMany({ workspaceId: { $in: ownedIds } });
     await Subscription.deleteMany({ workspaceId: { $in: ownedIds } });
     await WorkspaceMember.deleteMany({ workspaceId: { $in: ownedIds } });
     await Workspace.deleteMany({ _id: { $in: ownedIds } });
   }
 
-  // Remove user's memberships and project references elsewhere.
+  // Remove user's memberships, task assignments, and project references elsewhere.
   await WorkspaceMember.deleteMany({ userId: user._id });
+  await Task.updateMany({ assigneeId: user._id }, { $set: { assigneeId: null } });
   await Project.updateMany({ memberIds: user._id }, { $pull: { memberIds: user._id } });
   await User.deleteOne({ _id: user._id });
 }

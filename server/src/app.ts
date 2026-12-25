@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimiter';
 import authRoutes from './routes/authRoutes';
 import healthRoutes from './routes/healthRoutes';
+import invitationRoutes from './routes/invitationRoutes';
 import planRoutes from './routes/planRoutes';
 import workspaceRoutes from './routes/workspaceRoutes';
 import { AppError } from './utils/AppError';
@@ -43,10 +44,11 @@ export function createApp() {
   // Baseline rate limiter across API routes
   app.use('/api', apiRateLimiter);
 
-  // Phase 1 API routes
+  // Phase 1 & Phase 2 API routes
   app.use('/api/health', healthRoutes);
   app.use('/api/plans', planRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/invitations', invitationRoutes);
   app.use('/api/workspaces', workspaceRoutes);
 
   app.use(notFoundHandler);

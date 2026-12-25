@@ -13,6 +13,8 @@ export interface IUser extends Document {
   passwordResetTokenHash: string | null;
   passwordResetExpiresAt: Date | null;
   lastLoginAt: Date | null;
+  workspaceQuotaLockUntil: Date | null;
+  workspaceQuotaLockToken: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -95,6 +97,16 @@ const userSchema = new Schema<IUser>(
     lastLoginAt: {
       type: Date,
       default: null,
+    },
+    workspaceQuotaLockUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    workspaceQuotaLockToken: {
+      type: String,
+      default: null,
+      select: false,
     },
   },
   {

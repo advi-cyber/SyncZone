@@ -11,6 +11,7 @@ import {
   Search,
   Settings,
   UserCircle2,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +25,7 @@ export interface AppShellOutletContext {
 
 const NAV_ITEMS = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/app/team', label: 'Team', icon: Users, end: false },
   { to: '/app/settings', label: 'Settings', icon: Settings, end: false },
 ];
 
@@ -207,10 +209,6 @@ export function AppShell() {
             </p>
             <div className="space-y-1 px-2.5 text-xs text-slate-400">
               <p className="flex items-center justify-between py-1">
-                <span>Team & Kanban</span>
-                <span className="text-[10px]">Ph 2</span>
-              </p>
-              <p className="flex items-center justify-between py-1">
                 <span>Live Sync & Alerts</span>
                 <span className="text-[10px]">Ph 3</span>
               </p>
@@ -232,10 +230,10 @@ export function AppShell() {
         <div className="border-t border-slate-200/80 p-3">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-700">Phase 1 Foundation</span>
+              <span className="text-[11px] font-semibold text-slate-700">Phase 2 Active</span>
               <Badge variant="emerald">Live</Badge>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">Auth, DB & Workspace Shell</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Team, Projects & Kanban</p>
           </div>
         </div>
       )}

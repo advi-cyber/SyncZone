@@ -1,4 +1,19 @@
-import type { PlanDefinition, Project, ProjectPriority, User, WorkspaceSummary } from '../types';
+import type {
+  InvitationPreview,
+  InvitationRole,
+  PlanDefinition,
+  Project,
+  ProjectPriority,
+  ProjectStatus,
+  Task,
+  TaskCounts,
+  TaskPriority,
+  TaskStatus,
+  User,
+  WorkspaceInvitation,
+  WorkspaceMember,
+  WorkspaceSummary,
+} from '../types';
 import { apiRequest } from './api';
 
 export interface AuthPayload {
@@ -93,8 +108,48 @@ export const workspaceApi = {
       body: { workspaceId },
     });
   },
+
+  // Members & Invitations
+  listMembers(workspaceId: string) {
+    return apiRequest<{ members: WorkspaceMember[] }>(`/workspaces/${workspaceId}/members`);
+  },
+  updateMemberRole(workspaceId: string, memberId: string, role: InvitationRole) {
+    return apiRequest<{ member: WorkspaceMember }>(
+      `/workspaces/${workspaceId}/members/${memberId}/role`,
+      { method: 'PATCH', body: { role } }
+    );
+  },
+  removeMember(workspaceId: string, memberId: string) {
+    return apiRequest<{ removed: boolean }>(`/workspaces/${workspaceId}/members/${memberId}`, {
+      method: 'DELETE',
+    });
+  },
+  listInvitations(workspaceId: string) {
+    return apiRequest<{ invitations: WorkspaceInvitation[] }>(
+      `/workspaces/${workspaceId}/invitations`
+    );
+  },
+  createInvitation(workspaceId: string, input: { email: string; role: InvitationRole }) {
+    return apiRequest<{ invitation: WorkspaceInvitation; devInviteUrl?: string }>(
+      `/workspaces/${workspaceId}/invitations`,
+      { method: 'POST', body: input }
+    );
+  },
+  revokeInvitation(workspaceId: string, invitationId: string) {
+    return apiRequest<{ revoked: boolean }>(
+      `/workspaces/${workspaceId}/invitations/${invitationId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  // Projects
   listProjects(workspaceId: string) {
     return apiRequest<{ projects: Project[] }>(`/workspaces/${workspaceId}/projects`);
+  },
+  getProject(workspaceId: string, projectId: string) {
+    return apiRequest<{ project: Project; taskCounts: TaskCounts }>(
+      `/workspaces/${workspaceId}/projects/${projectId}`
+    );
   },
   createProject(
     workspaceId: string,
@@ -104,12 +159,111 @@ export const workspaceApi = {
       priority: ProjectPriority;
       startDate?: string | null;
       endDate?: string | null;
+      memberIds?: string[];
     }
   ) {
     return apiRequest<{ project: Project }>(`/workspaces/${workspaceId}/projects`, {
       method: 'POST',
       body: input,
     });
+  },
+  updateProject(
+    workspaceId: string,
+    projectId: string,
+    input: {
+      name?: string;
+      description?: string;
+      priority?: ProjectPriority;
+      status?: ProjectStatus;
+      startDate?: string | null;
+      endDate?: string | null;
+      memberIds?: string[];
+    }
+  ) {
+    return apiRequest<{ project: Project }>(`/workspaces/${workspaceId}/projects/${projectId}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  setProjectArchived(workspaceId: string, projectId: string, archived: boolean) {
+    return apiRequest<{ project: Project }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/archive`,
+      { method: 'PATCH', body: { archived } }
+    );
+  },
+
+  // Tasks
+  listTasks(
+    workspaceId: string,
+    projectId: string,
+    filters?: { status?: string; priority?: string; assigneeId?: string; search?: string }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set('status', filters.status);
+    if (filters?.priority) params.set('priority', filters.priority);
+    if (filters?.assigneeId) params.set('assigneeId', filters.assigneeId);
+    if (filters?.search) params.set('search', filters.search);
+    const qs = params.toString();
+    return apiRequest<{ tasks: Task[] }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks${qs ? `?${qs}` : ''}`
+    );
+  },
+  createTask(
+    workspaceId: string,
+    projectId: string,
+    input: {
+      title: string;
+      description?: string;
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      assigneeId?: string | null;
+      dueDate?: string | null;
+    }
+  ) {
+    return apiRequest<{ task: Task }>(`/workspaces/${workspaceId}/projects/${projectId}/tasks`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  updateTask(
+    workspaceId: string,
+    projectId: string,
+    taskId: string,
+    input: {
+      title?: string;
+      description?: string;
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      assigneeId?: string | null;
+      dueDate?: string | null;
+      position?: number;
+    }
+  ) {
+    return apiRequest<{ task: Task }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}`,
+      { method: 'PATCH', body: input }
+    );
+  },
+  deleteTask(workspaceId: string, projectId: string, taskId: string) {
+    return apiRequest<{ deleted: boolean }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}`,
+      { method: 'DELETE' }
+    );
+  },
+};
+
+export const invitationApi = {
+  preview(token: string) {
+    return apiRequest<{ invitation: InvitationPreview }>(
+      `/invitations/preview?token=${encodeURIComponent(token)}`,
+      { skipUnauthorizedRedirect: true }
+    );
+  },
+  accept(token: string) {
+    return apiRequest<{ workspaceId: string; workspaceName: string; role: InvitationRole }>(
+      '/invitations/accept',
+      { method: 'POST', body: { token } }
+    );
   },
 };
 

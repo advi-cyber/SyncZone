@@ -42,3 +42,50 @@ export async function sendPasswordResetEmail(payload: PasswordResetEmailPayload)
     '[SyncZone Email] No outbound email provider is configured in production. Configure SMTP or an email API inside server/src/services/emailService.ts.'
   );
 }
+
+export interface WorkspaceInvitationEmailPayload {
+  to: string;
+  workspaceName: string;
+  inviterName: string;
+  role: 'ADMIN' | 'MEMBER';
+  inviteUrl: string;
+  expiresInDays: number;
+}
+
+/**
+ * Sends a workspace invitation via the configured email provider.
+ * In development mode, logs the invite URL cleanly to the server console without
+ * claiming a real email was sent. In production, never logs tokens or invite URLs.
+ */
+export async function sendWorkspaceInvitationEmail(
+  payload: WorkspaceInvitationEmailPayload
+): Promise<void> {
+  const env = getEnv();
+
+  if (env.NODE_ENV === 'test') {
+    return;
+  }
+
+  if (env.NODE_ENV === 'development') {
+    console.info(
+      [
+        '',
+        '============================================================',
+        '[SyncZone DEV INVITATION — NO REAL EMAIL SENT]',
+        `To: ${payload.to}`,
+        `Workspace: ${payload.workspaceName} (role: ${payload.role})`,
+        `Invited by: ${payload.inviterName}`,
+        `Accept link (expires in ${payload.expiresInDays} days):`,
+        payload.inviteUrl,
+        '============================================================',
+        '',
+      ].join('\n')
+    );
+    return;
+  }
+
+  // Production safeguard: never print invite tokens or URLs to logs.
+  console.warn(
+    '[SyncZone Email] Workspace invitation email provider is not configured in production.'
+  );
+}

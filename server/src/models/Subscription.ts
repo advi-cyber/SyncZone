@@ -12,6 +12,8 @@ export interface ISubscription extends Document {
   provider: 'none' | 'demo' | 'stripe' | 'razorpay';
   currentPeriodStart: Date;
   currentPeriodEnd: Date | null;
+  quotaLockUntil: Date | null;
+  quotaLockToken: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +56,17 @@ const subscriptionSchema = new Schema<ISubscription>(
     currentPeriodEnd: {
       type: Date,
       default: null,
+    },
+    // Short-lived lease used for concurrency-safe quota enforcement without requiring transactions.
+    quotaLockUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    quotaLockToken: {
+      type: String,
+      default: null,
+      select: false,
     },
   },
   {

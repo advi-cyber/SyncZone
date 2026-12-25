@@ -1,12 +1,14 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { PLANS, type PlanTier } from '../config/plans';
-import { Project, type ProjectPriority } from '../models/Project';
+import { Project, type ProjectPriority, type ProjectStatus } from '../models/Project';
 import { Subscription } from '../models/Subscription';
+import { Task } from '../models/Task';
 import { User } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember, type WorkspaceRole } from '../models/WorkspaceMember';
 import { AppError } from '../utils/AppError';
+import { withUserWorkspaceQuotaLock, withWorkspaceQuotaLock } from '../utils/quotaLock';
 
 function generateWorkspaceSlug(name: string): string {
   const base = name
@@ -38,6 +40,115 @@ export interface WorkspaceSummaryDTO {
   updatedAt: Date;
 }
 
+export interface ProjectDTO {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string;
+  priority: ProjectPriority;
+  status: ProjectStatus;
+  startDate: Date | null;
+  endDate: Date | null;
+  createdBy: string;
+  memberIds: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface SerializableProject {
+  _id: mongoose.Types.ObjectId;
+  workspaceId: mongoose.Types.ObjectId;
+  name: string;
+  description: string;
+  priority: ProjectPriority;
+  status: ProjectStatus;
+  startDate: Date | null;
+  endDate: Date | null;
+  createdBy: mongoose.Types.ObjectId;
+  memberIds: mongoose.Types.ObjectId[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function serializeProject(project: SerializableProject): ProjectDTO {
+  return {
+    id: project._id.toString(),
+    workspaceId: project.workspaceId.toString(),
+    name: project.name,
+    description: project.description,
+    priority: project.priority,
+    status: project.status,
+    startDate: project.startDate,
+    endDate: project.endDate,
+    createdBy: project.createdBy.toString(),
+    memberIds: project.memberIds.map((id) => id.toString()),
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  };
+}
+
+async function validateProjectMemberIds(
+  workspaceId: string,
+  requestedIds: string[]
+): Promise<mongoose.Types.ObjectId[]> {
+  const uniqueIds = Array.from(new Set(requestedIds));
+  for (const id of uniqueIds) {
+    if (!mongoose.isValidObjectId(id)) {
+      throw new AppError('One or more project member IDs are invalid.', 400, 'INVALID_MEMBER_ID');
+    }
+  }
+  if (uniqueIds.length === 0) return [];
+
+  const validMembers = await WorkspaceMember.find({
+    workspaceId,
+    userId: { $in: uniqueIds },
+  })
+    .select('userId')
+    .lean();
+
+  if (validMembers.length !== uniqueIds.length) {
+    throw new AppError(
+      'All project members must belong to this workspace.',
+      400,
+      'INVALID_PROJECT_MEMBER'
+    );
+  }
+
+  return validMembers.map((m) => m.userId);
+}
+
+/**
+ * Shared authorization check ensuring a MEMBER can only access projects they are explicitly assigned to.
+ * OWNER and ADMIN have visibility across all projects in the workspace.
+ */
+export async function getAuthorizedProject(
+  workspaceId: string,
+  projectId: string,
+  user: { id: string; role: WorkspaceRole }
+) {
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new AppError('Invalid project ID.', 400, 'INVALID_PROJECT_ID');
+  }
+
+  const project = await Project.findOne({ _id: projectId, workspaceId }).lean();
+  if (!project) {
+    throw new AppError('Project not found in this workspace.', 404, 'PROJECT_NOT_FOUND');
+  }
+
+  if (
+    user.role === 'MEMBER' &&
+    !project.memberIds.some((id) => id.toString() === user.id)
+  ) {
+    throw new AppError(
+      'You do not have access to this project.',
+      403,
+      'PROJECT_FORBIDDEN'
+    );
+  }
+
+  return project;
+}
+
 export async function listUserWorkspaces(userId: string): Promise<WorkspaceSummaryDTO[]> {
   const memberships = await WorkspaceMember.find({ userId }).sort({ joinedAt: 1 }).lean();
   if (memberships.length === 0) {
@@ -45,6 +156,8 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
   }
 
   const workspaceIds = memberships.map((m) => m.workspaceId);
+  const roleMap = new Map(memberships.map((m) => [m.workspaceId.toString(), m.role]));
+
   const [workspaces, subscriptions, memberCounts, projectCounts] = await Promise.all([
     Workspace.find({ _id: { $in: workspaceIds } }).lean(),
     Subscription.find({ workspaceId: { $in: workspaceIds } }).lean(),
@@ -58,7 +171,6 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
     ]),
   ]);
 
-  const roleMap = new Map(memberships.map((m) => [m.workspaceId.toString(), m.role]));
   const subMap = new Map(subscriptions.map((s) => [s.workspaceId.toString(), s]));
   const memberCountMap = new Map(memberCounts.map((c) => [c._id.toString(), c.count]));
   const projectCountMap = new Map(projectCounts.map((c) => [c._id.toString(), c.count]));
@@ -89,55 +201,57 @@ export async function createWorkspace(
   userId: string,
   input: { name: string; description?: string }
 ): Promise<WorkspaceSummaryDTO> {
-  // Enforce the Free plan workspace limit until higher plans are enabled in Phase 5.
-  const ownedCount = await Workspace.countDocuments({ ownerId: userId });
-  const maxWorkspaces = PLANS.FREE.limits.maxWorkspaces;
-  if (ownedCount >= maxWorkspaces) {
-    throw new AppError(
-      `Your current Free plan allows up to ${maxWorkspaces} owned workspace. Plan upgrades will be available in Billing.`,
-      403,
-      'PLAN_LIMIT_REACHED'
-    );
-  }
+  return withUserWorkspaceQuotaLock(userId, async () => {
+    // Enforce the Free plan workspace limit until higher plans are enabled in Phase 5.
+    const ownedCount = await Workspace.countDocuments({ ownerId: userId });
+    const maxWorkspaces = PLANS.FREE.limits.maxWorkspaces;
+    if (ownedCount >= maxWorkspaces) {
+      throw new AppError(
+        `Your current Free plan allows up to ${maxWorkspaces} owned workspace. Plan upgrades will be available in Billing.`,
+        403,
+        'PLAN_LIMIT_REACHED'
+      );
+    }
 
-  const workspace = await Workspace.create({
-    name: input.name,
-    slug: generateWorkspaceSlug(input.name),
-    description: input.description ?? '',
-    ownerId: userId,
-  });
+    const workspace = await Workspace.create({
+      name: input.name,
+      slug: generateWorkspaceSlug(input.name),
+      description: input.description ?? '',
+      ownerId: userId,
+    });
 
-  await Promise.all([
-    WorkspaceMember.create({
-      workspaceId: workspace._id,
-      userId,
+    await Promise.all([
+      WorkspaceMember.create({
+        workspaceId: workspace._id,
+        userId,
+        role: 'OWNER',
+      }),
+      Subscription.create({
+        workspaceId: workspace._id,
+        plan: 'FREE',
+        status: 'active',
+        billingCycle: 'monthly',
+        provider: 'none',
+      }),
+      User.findByIdAndUpdate(userId, { $set: { activeWorkspaceId: workspace._id } }),
+    ]);
+
+    return {
+      id: workspace._id.toString(),
+      name: workspace.name,
+      slug: workspace.slug,
+      description: workspace.description,
+      ownerId: workspace.ownerId.toString(),
       role: 'OWNER',
-    }),
-    Subscription.create({
-      workspaceId: workspace._id,
       plan: 'FREE',
-      status: 'active',
-      billingCycle: 'monthly',
-      provider: 'none',
-    }),
-    User.findByIdAndUpdate(userId, { $set: { activeWorkspaceId: workspace._id } }),
-  ]);
-
-  return {
-    id: workspace._id.toString(),
-    name: workspace.name,
-    slug: workspace.slug,
-    description: workspace.description,
-    ownerId: workspace.ownerId.toString(),
-    role: 'OWNER',
-    plan: 'FREE',
-    subscriptionStatus: 'active',
-    memberCount: 1,
-    activeProjectCount: 0,
-    limits: PLANS.FREE.limits,
-    createdAt: workspace.createdAt,
-    updatedAt: workspace.updatedAt,
-  };
+      subscriptionStatus: 'active',
+      memberCount: 1,
+      activeProjectCount: 0,
+      limits: PLANS.FREE.limits,
+      createdAt: workspace.createdAt,
+      updatedAt: workspace.updatedAt,
+    };
+  });
 }
 
 export async function updateWorkspaceDetails(
@@ -179,22 +293,41 @@ export async function switchActiveWorkspace(userId: string, workspaceId: string)
   return { activeWorkspaceId: workspaceId };
 }
 
-export async function listWorkspaceProjects(workspaceId: string) {
-  const projects = await Project.find({ workspaceId }).sort({ createdAt: -1 }).lean();
-  return projects.map((project) => ({
-    id: project._id.toString(),
-    workspaceId: project.workspaceId.toString(),
-    name: project.name,
-    description: project.description,
-    priority: project.priority,
-    status: project.status,
-    startDate: project.startDate,
-    endDate: project.endDate,
-    createdBy: project.createdBy.toString(),
-    memberIds: project.memberIds.map((id) => id.toString()),
-    createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
-  }));
+export async function listWorkspaceProjects(
+  workspaceId: string,
+  user: { id: string; role: WorkspaceRole }
+): Promise<ProjectDTO[]> {
+  const filter: Record<string, unknown> = { workspaceId };
+  if (user.role === 'MEMBER') {
+    filter.memberIds = user.id;
+  }
+
+  const projects = await Project.find(filter).sort({ createdAt: -1 }).lean();
+  return projects.map((p) => serializeProject(p));
+}
+
+export async function getWorkspaceProjectDetail(
+  workspaceId: string,
+  projectId: string,
+  user: { id: string; role: WorkspaceRole }
+) {
+  const project = await getAuthorizedProject(workspaceId, projectId, user);
+  const counts = await Task.aggregate<{ _id: string; count: number }>([
+    { $match: { workspaceId: project.workspaceId, projectId: project._id } },
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
+
+  const taskCounts = { TODO: 0, IN_PROGRESS: 0, REVIEW: 0, DONE: 0 };
+  for (const row of counts) {
+    if (row._id in taskCounts) {
+      taskCounts[row._id as keyof typeof taskCounts] = row.count;
+    }
+  }
+
+  return {
+    project: serializeProject(project),
+    taskCounts,
+  };
 }
 
 export async function createWorkspaceProject(
@@ -206,34 +339,44 @@ export async function createWorkspaceProject(
     priority: ProjectPriority;
     startDate?: string | null;
     endDate?: string | null;
+    memberIds?: string[];
   }
-) {
-  const [subscription, activeCount] = await Promise.all([
-    Subscription.findOne({ workspaceId }).lean(),
-    Project.countDocuments({ workspaceId, status: 'ACTIVE' }),
-  ]);
-
-  const plan: PlanTier = subscription?.plan ?? 'FREE';
-  const maxActiveProjects = PLANS[plan].limits.maxActiveProjects;
-
-  if (activeCount >= maxActiveProjects) {
-    throw new AppError(
-      `Your ${PLANS[plan].name} plan allows up to ${maxActiveProjects} active projects in this workspace.`,
-      403,
-      'PLAN_LIMIT_REACHED'
-    );
+): Promise<ProjectDTO> {
+  if (input.startDate && input.endDate && new Date(input.endDate) < new Date(input.startDate)) {
+    throw new AppError('End date cannot be earlier than start date.', 400, 'INVALID_DATE_RANGE');
   }
 
-  const project = await Project.create({
-    workspaceId,
-    name: input.name,
-    description: input.description ?? '',
-    priority: input.priority,
-    status: 'ACTIVE',
-    startDate: input.startDate ? new Date(input.startDate) : null,
-    endDate: input.endDate ? new Date(input.endDate) : null,
-    createdBy: userId,
-    memberIds: [userId],
+  const memberIdsInput = input.memberIds ? [...input.memberIds, userId] : [userId];
+  const validMemberIds = await validateProjectMemberIds(workspaceId, memberIdsInput);
+
+  const project = await withWorkspaceQuotaLock(workspaceId, async () => {
+    const [subscription, activeCount] = await Promise.all([
+      Subscription.findOne({ workspaceId }).lean(),
+      Project.countDocuments({ workspaceId, status: 'ACTIVE' }),
+    ]);
+
+    const plan: PlanTier = subscription?.plan ?? 'FREE';
+    const maxActiveProjects = PLANS[plan].limits.maxActiveProjects;
+
+    if (activeCount >= maxActiveProjects) {
+      throw new AppError(
+        `Your ${PLANS[plan].name} plan allows up to ${maxActiveProjects} active projects in this workspace.`,
+        403,
+        'PLAN_LIMIT_REACHED'
+      );
+    }
+
+    return Project.create({
+      workspaceId,
+      name: input.name,
+      description: input.description ?? '',
+      priority: input.priority,
+      status: 'ACTIVE',
+      startDate: input.startDate ? new Date(input.startDate) : null,
+      endDate: input.endDate ? new Date(input.endDate) : null,
+      createdBy: userId,
+      memberIds: validMemberIds,
+    });
   });
 
   // Mark onboarding complete when the user creates their first project.
@@ -241,18 +384,77 @@ export async function createWorkspaceProject(
     $set: { onboardingCompleted: true, activeWorkspaceId: workspaceId },
   });
 
-  return {
-    id: project._id.toString(),
-    workspaceId: project.workspaceId.toString(),
-    name: project.name,
-    description: project.description,
-    priority: project.priority,
-    status: project.status,
-    startDate: project.startDate,
-    endDate: project.endDate,
-    createdBy: project.createdBy.toString(),
-    memberIds: project.memberIds.map((id) => id.toString()),
-    createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
-  };
+  return serializeProject(project);
+}
+
+export async function updateWorkspaceProject(
+  workspaceId: string,
+  projectId: string,
+  input: {
+    name?: string;
+    description?: string;
+    priority?: ProjectPriority;
+    status?: ProjectStatus;
+    startDate?: string | null;
+    endDate?: string | null;
+    memberIds?: string[];
+  }
+): Promise<ProjectDTO> {
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new AppError('Invalid project ID.', 400, 'INVALID_PROJECT_ID');
+  }
+
+  let validatedMemberIds: mongoose.Types.ObjectId[] | undefined;
+  if (input.memberIds !== undefined) {
+    validatedMemberIds = await validateProjectMemberIds(workspaceId, input.memberIds);
+  }
+
+  return withWorkspaceQuotaLock(workspaceId, async () => {
+    const project = await Project.findOne({ _id: projectId, workspaceId });
+    if (!project) {
+      throw new AppError('Project not found in this workspace.', 404, 'PROJECT_NOT_FOUND');
+    }
+
+    const nextStart =
+      input.startDate !== undefined
+        ? input.startDate
+          ? new Date(input.startDate)
+          : null
+        : project.startDate;
+    const nextEnd =
+      input.endDate !== undefined ? (input.endDate ? new Date(input.endDate) : null) : project.endDate;
+
+    if (nextStart && nextEnd && nextEnd < nextStart) {
+      throw new AppError('End date cannot be earlier than start date.', 400, 'INVALID_DATE_RANGE');
+    }
+
+    // Re-check active project quota when restoring an ARCHIVED project back to ACTIVE.
+    if (input.status === 'ACTIVE' && project.status === 'ARCHIVED') {
+      const [subscription, activeCount] = await Promise.all([
+        Subscription.findOne({ workspaceId }).lean(),
+        Project.countDocuments({ workspaceId, status: 'ACTIVE' }),
+      ]);
+      const plan: PlanTier = subscription?.plan ?? 'FREE';
+      const maxActiveProjects = PLANS[plan].limits.maxActiveProjects;
+
+      if (activeCount >= maxActiveProjects) {
+        throw new AppError(
+          `Your ${PLANS[plan].name} plan allows up to ${maxActiveProjects} active projects in this workspace. Archive another project before restoring this one.`,
+          403,
+          'PLAN_LIMIT_REACHED'
+        );
+      }
+    }
+
+    if (input.name !== undefined) project.name = input.name;
+    if (input.description !== undefined) project.description = input.description;
+    if (input.priority !== undefined) project.priority = input.priority;
+    if (input.status !== undefined) project.status = input.status;
+    project.startDate = nextStart;
+    project.endDate = nextEnd;
+    if (validatedMemberIds !== undefined) project.memberIds = validatedMemberIds;
+
+    await project.save();
+    return serializeProject(project);
+  });
 }

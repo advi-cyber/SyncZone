@@ -17,7 +17,10 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+  const fromPath = (location.state as { from?: { pathname?: string; search?: string } } | null)
+    ?.from;
+  const searchParams = new URLSearchParams(location.search);
+  const returnTo = searchParams.get('returnTo');
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -27,10 +30,14 @@ export function LoginPage() {
 
     try {
       const data = await login(email.trim(), password);
-      if (data.workspaces.length === 0) {
+      if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
+        navigate(returnTo, { replace: true });
+      } else if (fromPath?.pathname && (fromPath.pathname.startsWith('/app') || fromPath.pathname.startsWith('/invitations'))) {
+        navigate(`${fromPath.pathname}${fromPath.search ?? ''}`, { replace: true });
+      } else if (data.workspaces.length === 0) {
         navigate('/onboarding', { replace: true });
       } else {
-        navigate(fromPath && fromPath.startsWith('/app') ? fromPath : '/app', { replace: true });
+        navigate('/app', { replace: true });
       }
     } catch (err) {
       if (err instanceof ApiError) {

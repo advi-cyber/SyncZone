@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+const optionalDateSchema = z
+  .string()
+  .datetime({ offset: true })
+  .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+  .optional()
+  .nullable();
+
 export const createWorkspaceSchema = z.object({
   name: z
     .string()
@@ -41,22 +48,43 @@ export const createProjectSchema = z.object({
     .optional()
     .default(''),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional().default('MEDIUM'),
-  startDate: z
+  startDate: optionalDateSchema.default(null),
+  endDate: optionalDateSchema.default(null),
+  memberIds: z.array(z.string().min(1)).optional(),
+});
+
+export const updateProjectSchema = z.object({
+  name: z
     .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
-    .optional()
-    .nullable()
-    .default(null),
-  endDate: z
-    .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
-    .optional()
-    .nullable()
-    .default(null),
+    .trim()
+    .min(2, 'Project name must be at least 2 characters.')
+    .max(100, 'Project name must be at most 100 characters.')
+    .optional(),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters.').optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+  status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
+  startDate: optionalDateSchema,
+  endDate: optionalDateSchema,
+  memberIds: z.array(z.string().min(1)).optional(),
+});
+
+export const archiveProjectSchema = z.object({
+  archived: z.boolean(),
 });
 
 export const switchWorkspaceSchema = z.object({
   workspaceId: z.string().min(1, 'Workspace ID is required.'),
+});
+
+export const createInvitationSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address.').max(160),
+  role: z.enum(['ADMIN', 'MEMBER']).default('MEMBER'),
+});
+
+export const acceptInvitationSchema = z.object({
+  token: z.string().min(32, 'Invalid invitation token.'),
+});
+
+export const updateMemberRoleSchema = z.object({
+  role: z.enum(['ADMIN', 'MEMBER']),
 });
