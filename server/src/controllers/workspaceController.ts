@@ -85,26 +85,28 @@ export const createProject = asyncHandler(async (req: Request, res: Response) =>
 });
 
 export const updateProject = asyncHandler(async (req: Request, res: Response) => {
-  if (!req.workspaceMembership) {
+  if (!req.user || !req.workspaceMembership) {
     throw new AppError('Workspace authorization required.', 403, 'WORKSPACE_FORBIDDEN');
   }
   const project = await updateWorkspaceProject(
     req.workspaceMembership.workspaceId,
     paramString(req.params.projectId),
-    req.body
+    req.body,
+    { id: req.user.id, name: req.user.name }
   );
   sendSuccess(res, { project }, 200, 'Project updated successfully.');
 });
 
 export const archiveProject = asyncHandler(async (req: Request, res: Response) => {
-  if (!req.workspaceMembership) {
+  if (!req.user || !req.workspaceMembership) {
     throw new AppError('Workspace authorization required.', 403, 'WORKSPACE_FORBIDDEN');
   }
   const nextStatus = req.body.archived ? 'ARCHIVED' : 'ACTIVE';
   const project = await updateWorkspaceProject(
     req.workspaceMembership.workspaceId,
     paramString(req.params.projectId),
-    { status: nextStatus }
+    { status: nextStatus },
+    { id: req.user.id, name: req.user.name }
   );
   sendSuccess(
     res,

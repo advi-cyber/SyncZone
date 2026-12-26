@@ -14,6 +14,7 @@ import { Input, Select } from '../../components/ui/Input';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { Avatar, Badge, Card, EmptyState, Skeleton } from '../../components/ui/Primitives';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { useToast } from '../../context/ToastContext';
 import { ApiError } from '../../services/api';
 import { workspaceApi } from '../../services/endpoints';
@@ -40,7 +41,9 @@ const inviteStatusVariant: Record<InvitationStatus, 'amber' | 'emerald' | 'rose'
 
 export function TeamPage() {
   const { user, activeWorkspace, refreshSession } = useAuth();
+  const { onlineUserIds } = useSocket();
   const { success, error: showError } = useToast();
+  const onlineSet = new Set(onlineUserIds);
 
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [invitations, setInvitations] = useState<WorkspaceInvitation[]>([]);
@@ -286,11 +289,22 @@ export function TeamPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {members.map((member) => (
+                {members.map((member) => {
+                  const isOnline = onlineSet.has(member.userId);
+                  return (
                   <tr key={member.id} className="hover:bg-slate-50/60">
                     <td className="px-6 py-3.5">
                       <div className="flex items-center gap-3">
-                        <Avatar name={member.name} color={member.avatarColor} size="sm" />
+                        <div className="relative shrink-0">
+                          <Avatar name={member.name} color={member.avatarColor} size="sm" />
+                          <span
+                            aria-label={isOnline ? `${member.name} is online` : `${member.name} is offline`}
+                            title={isOnline ? 'Online' : 'Offline'}
+                            className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                              isOnline ? 'bg-emerald-500' : 'bg-slate-300'
+                            }`}
+                          />
+                        </div>
                         <div className="min-w-0">
                           <p className="truncate font-medium text-slate-900">
                             {member.name}
@@ -303,6 +317,13 @@ export function TeamPage() {
                           <p className="truncate text-xs text-slate-500">
                             {member.email}
                             {member.jobTitle ? ` · ${member.jobTitle}` : ''}
+                            <span
+                              className={`ml-1.5 font-medium ${
+                                isOnline ? 'text-emerald-600' : 'text-slate-400'
+                              }`}
+                            >
+                              · {isOnline ? 'Online' : 'Offline'}
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -345,7 +366,8 @@ export function TeamPage() {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -52,7 +52,7 @@ export const createTask = asyncHandler(async (req: Request, res: Response) => {
   const task = await createProjectTask(
     req.workspaceMembership.workspaceId,
     paramString(req.params.projectId),
-    { id: req.user.id, role: req.workspaceMembership.role },
+    { id: req.user.id, name: req.user.name, role: req.workspaceMembership.role },
     req.body
   );
   sendSuccess(res, { task }, 201, 'Task created successfully.');
@@ -66,7 +66,7 @@ export const updateTask = asyncHandler(async (req: Request, res: Response) => {
     req.workspaceMembership.workspaceId,
     paramString(req.params.projectId),
     paramString(req.params.taskId),
-    { id: req.user.id, role: req.workspaceMembership.role },
+    { id: req.user.id, name: req.user.name, role: req.workspaceMembership.role },
     req.body
   );
   sendSuccess(res, { task }, 200, 'Task updated successfully.');
@@ -80,7 +80,7 @@ export const deleteTask = asyncHandler(async (req: Request, res: Response) => {
     req.workspaceMembership.workspaceId,
     paramString(req.params.projectId),
     paramString(req.params.taskId),
-    { id: req.user.id, role: req.workspaceMembership.role }
+    { id: req.user.id, name: req.user.name, role: req.workspaceMembership.role }
   );
   sendSuccess(res, { deleted: true }, 200, 'Task deleted successfully.');
 });

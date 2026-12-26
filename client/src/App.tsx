@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { GuestRoute, ProtectedRoute } from './components/auth/RouteGuards';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider } from './context/AuthContext';
+import { SocketProvider } from './context/SocketContext';
 import { ToastProvider } from './context/ToastContext';
 import { LandingPage } from './pages/LandingPage';
 import { DashboardPage } from './pages/app/DashboardPage';
@@ -19,7 +20,8 @@ export function App() {
   return (
     <ToastProvider>
       <AuthProvider>
-        <BrowserRouter>
+        <SocketProvider>
+          <BrowserRouter>
           <Routes>
             {/* Public marketing website */}
             <Route path="/" element={<LandingPage />} />
@@ -53,6 +55,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
+        </SocketProvider>
       </AuthProvider>
     </ToastProvider>
   );

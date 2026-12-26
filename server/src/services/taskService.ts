@@ -1,8 +1,16 @@
 import mongoose from 'mongoose';
 import { Project } from '../models/Project';
 import { Task, type TaskPriority, type TaskStatus } from '../models/Task';
+import { TaskComment } from '../models/TaskComment';
 import { WorkspaceMember, type WorkspaceRole } from '../models/WorkspaceMember';
+import { emitTaskCreated, emitTaskDeleted, emitTaskUpdated } from '../socket/emitter';
 import { AppError } from '../utils/AppError';
+import { recordActivity } from './activityService';
+import {
+  createNotifications,
+  filterAuthorizedProjectRecipients,
+  type CreateNotificationInput,
+} from './notificationService';
 import { getAuthorizedProject } from './workspaceService';
 
 interface PopulatedUserRef {
@@ -210,7 +218,7 @@ export async function getTaskById(
 export async function createProjectTask(
   workspaceId: string,
   projectId: string,
-  actor: { id: string; role: WorkspaceRole },
+  actor: { id: string; name?: string; role: WorkspaceRole },
   input: {
     title: string;
     description?: string;
@@ -256,14 +264,46 @@ export async function createProjectTask(
     position: countInColumn,
   });
 
-  return getTaskById(workspaceId, projectId, created._id.toString(), actor);
+  const actorName = actor.name || 'Team member';
+  await recordActivity({
+    workspaceId,
+    projectId,
+    taskId: created._id.toString(),
+    actorId: actor.id,
+    action: 'TASK_CREATED',
+    entityType: 'TASK',
+    entityId: created._id.toString(),
+    summary: `${actorName} created task "${created.title}"`,
+    metadata: { status: created.status, priority: created.priority },
+  });
+
+  if (validatedAssigneeId && validatedAssigneeId.toString() !== actor.id) {
+    const recipientId = validatedAssigneeId.toString();
+    await createNotifications([
+      {
+        workspaceId,
+        recipientId,
+        actorId: actor.id,
+        type: 'TASK_ASSIGNED',
+        title: `Assigned to "${created.title}"`,
+        message: `${actorName} assigned this task to you in ${project.name}.`,
+        projectId,
+        taskId: created._id.toString(),
+        dedupeKey: `task:${created._id.toString()}:assigned:${recipientId}:${created.createdAt.getTime()}`,
+      },
+    ]);
+  }
+
+  const taskDTO = await getTaskById(workspaceId, projectId, created._id.toString(), actor);
+  emitTaskCreated(workspaceId, projectId, actor.id, taskDTO);
+  return taskDTO;
 }
 
 export async function updateProjectTask(
   workspaceId: string,
   projectId: string,
   taskId: string,
-  actor: { id: string; role: WorkspaceRole },
+  actor: { id: string; name?: string; role: WorkspaceRole },
   input: {
     title?: string;
     description?: string;
@@ -306,6 +346,12 @@ export async function updateProjectTask(
     }
   }
 
+  const prevStatus = task.status;
+  const prevAssigneeId = task.assigneeId ? task.assigneeId.toString() : null;
+  const prevPriority = task.priority;
+  const prevTitle = task.title;
+  const prevDueMs = task.dueDate ? task.dueDate.getTime() : null;
+
   if (input.title !== undefined) task.title = input.title;
   if (input.description !== undefined) task.description = input.description;
   if (input.status !== undefined) task.status = input.status;
@@ -322,14 +368,123 @@ export async function updateProjectTask(
   }
 
   await task.save();
-  return getTaskById(workspaceId, projectId, task._id.toString(), actor);
+
+  const nextAssigneeId = task.assigneeId ? task.assigneeId.toString() : null;
+  const nextDueMs = task.dueDate ? task.dueDate.getTime() : null;
+  const statusChanged = task.status !== prevStatus;
+  const assigneeChanged = nextAssigneeId !== prevAssigneeId;
+  const metadataChanged =
+    task.priority !== prevPriority || task.title !== prevTitle || nextDueMs !== prevDueMs;
+  const actorName = actor.name || 'Team member';
+  const versionStamp = task.updatedAt.getTime();
+
+  if (statusChanged) {
+    await recordActivity({
+      workspaceId,
+      projectId,
+      taskId: task._id.toString(),
+      actorId: actor.id,
+      action: 'TASK_STATUS_CHANGED',
+      entityType: 'TASK',
+      entityId: task._id.toString(),
+      summary: `${actorName} moved "${task.title}" from ${prevStatus} to ${task.status}`,
+      metadata: { fromStatus: prevStatus, toStatus: task.status, taskTitle: task.title },
+    });
+  } else if (assigneeChanged) {
+    await recordActivity({
+      workspaceId,
+      projectId,
+      taskId: task._id.toString(),
+      actorId: actor.id,
+      action: 'TASK_ASSIGNED',
+      entityType: 'TASK',
+      entityId: task._id.toString(),
+      summary: nextAssigneeId
+        ? `${actorName} reassigned "${task.title}"`
+        : `${actorName} unassigned "${task.title}"`,
+      metadata: { taskTitle: task.title },
+    });
+  } else if (metadataChanged || input.description !== undefined) {
+    await recordActivity({
+      workspaceId,
+      projectId,
+      taskId: task._id.toString(),
+      actorId: actor.id,
+      action: 'TASK_UPDATED',
+      entityType: 'TASK',
+      entityId: task._id.toString(),
+      summary: `${actorName} updated task "${task.title}"`,
+      metadata: { taskTitle: task.title, priority: task.priority },
+    });
+  }
+
+  const notifInputs: CreateNotificationInput[] = [];
+  const candidateRecipients: string[] = [];
+  if (assigneeChanged && nextAssigneeId) candidateRecipients.push(nextAssigneeId);
+  if (statusChanged || metadataChanged) {
+    if (nextAssigneeId) candidateRecipients.push(nextAssigneeId);
+    candidateRecipients.push(task.createdBy.toString());
+  }
+
+  if (candidateRecipients.length > 0) {
+    const projectMemberIds = nextAssigneeId
+      ? [...project.memberIds, new mongoose.Types.ObjectId(nextAssigneeId)]
+      : project.memberIds;
+    const authorizedRecipients = await filterAuthorizedProjectRecipients(
+      workspaceId,
+      projectMemberIds,
+      candidateRecipients,
+      actor.id
+    );
+    const authorizedSet = new Set(authorizedRecipients);
+
+    if (assigneeChanged && nextAssigneeId && authorizedSet.has(nextAssigneeId)) {
+      notifInputs.push({
+        workspaceId,
+        recipientId: nextAssigneeId,
+        actorId: actor.id,
+        type: 'TASK_ASSIGNED',
+        title: `Assigned to "${task.title}"`,
+        message: `${actorName} assigned this task to you in ${project.name}.`,
+        projectId,
+        taskId: task._id.toString(),
+        dedupeKey: `task:${task._id.toString()}:event:${versionStamp}:recipient:${nextAssigneeId}`,
+      });
+    }
+
+    if (statusChanged || metadataChanged) {
+      const updateMsg = statusChanged
+        ? `${actorName} moved "${task.title}" from ${prevStatus} to ${task.status}.`
+        : `${actorName} updated "${task.title}" in ${project.name}.`;
+      for (const uid of authorizedSet) {
+        if (uid === nextAssigneeId && assigneeChanged) continue;
+        notifInputs.push({
+          workspaceId,
+          recipientId: uid,
+          actorId: actor.id,
+          type: 'TASK_UPDATED',
+          title: `Task updated: "${task.title}"`,
+          message: updateMsg,
+          projectId,
+          taskId: task._id.toString(),
+          dedupeKey: `task:${task._id.toString()}:event:${versionStamp}:recipient:${uid}`,
+        });
+      }
+    }
+
+    await createNotifications(notifInputs);
+  }
+
+  const updatedTaskDTO = await getTaskById(workspaceId, projectId, task._id.toString(), actor);
+  emitTaskUpdated(workspaceId, projectId, actor.id, updatedTaskDTO);
+  return updatedTaskDTO;
 }
 
 export async function deleteProjectTask(
   workspaceId: string,
   projectId: string,
   taskId: string,
-  actor: { id: string; role: WorkspaceRole }
+  actor: { id: string; name?: string; role: WorkspaceRole }
 ): Promise<void> {
   const project = await getAuthorizedProject(workspaceId, projectId, actor);
 
@@ -359,4 +514,19 @@ export async function deleteProjectTask(
   }
 
   await Task.deleteOne({ _id: task._id });
+  await TaskComment.deleteMany({ workspaceId, projectId, taskId: task._id });
+
+  await recordActivity({
+    workspaceId,
+    projectId,
+    taskId: task._id.toString(),
+    actorId: actor.id,
+    action: 'TASK_DELETED',
+    entityType: 'TASK',
+    entityId: task._id.toString(),
+    summary: `${actor.name || 'Team member'} deleted task "${task.title}"`,
+    metadata: { taskTitle: task.title },
+  });
+
+  emitTaskDeleted(workspaceId, projectId, actor.id, task._id.toString());
 }

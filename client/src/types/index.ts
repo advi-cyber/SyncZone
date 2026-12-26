@@ -132,6 +132,98 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface TaskComment {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  taskId: string;
+  content: string;
+  author: {
+    id: string | null;
+    name: string;
+    avatarColor: string;
+  };
+  mentions: Array<{
+    id: string;
+    name: string;
+    avatarColor: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ActivityAction =
+  | 'PROJECT_CREATED'
+  | 'PROJECT_UPDATED'
+  | 'PROJECT_ARCHIVED'
+  | 'PROJECT_RESTORED'
+  | 'TASK_CREATED'
+  | 'TASK_UPDATED'
+  | 'TASK_STATUS_CHANGED'
+  | 'TASK_ASSIGNED'
+  | 'TASK_DELETED'
+  | 'COMMENT_ADDED'
+  | 'COMMENT_DELETED';
+
+export interface ActivityLogItem {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  taskId: string | null;
+  actor: {
+    id: string | null;
+    name: string;
+    avatarColor: string;
+  };
+  action: ActivityAction;
+  entityType: 'PROJECT' | 'TASK' | 'COMMENT';
+  entityId: string;
+  summary: string;
+  metadata: Record<string, string | number | boolean | null>;
+  createdAt: string;
+}
+
+export type NotificationType =
+  | 'TASK_ASSIGNED'
+  | 'TASK_UPDATED'
+  | 'COMMENT_ADDED'
+  | 'MENTION'
+  | 'PROJECT_UPDATED';
+
+export interface NotificationItem {
+  id: string;
+  workspaceId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  projectId: string | null;
+  taskId: string | null;
+  actor: {
+    id: string | null;
+    name: string;
+    avatarColor: string;
+  };
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface SocketEventEnvelope<T = unknown> {
+  eventId: string;
+  occurredAt: string;
+  workspaceId: string;
+  projectId?: string;
+  actorId?: string;
+  data: T;
+}
+
+export type SocketConnectionStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error';
+
 export interface ApiSuccessResponse<T> {
   success: true;
   message?: string;

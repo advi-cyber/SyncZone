@@ -20,6 +20,7 @@ declare global {
         workspaceId: string;
         role: WorkspaceRole;
       };
+      validatedQuery?: Record<string, unknown>;
     }
   }
 }

@@ -1,59 +1,53 @@
 # SyncZone Development Progress
 
-Last updated: Phase 2 complete and verified
+Last updated: Phase 3 complete and verified (Milestones 1–6)
 
 ## Phase Roadmap
-- [x] **Phase 1: Foundation** — Project setup, MongoDB Atlas configuration, Auth, Onboarding, Design System, Public Landing Page, Dashboard Shell, Profile/Workspace Settings, and Tests
-- [x] **Phase 2: Core SaaS Functionality** — Member management, single-use hashed email invitations, role enforcement (`OWNER`/`ADMIN`/`MEMBER`), concurrency-safe quota locks, project edit/archive/restore, task CRUD, and responsive native HTML5 drag-and-drop Kanban board
-- [ ] **Phase 3: Real-Time Collaboration** — Socket.IO rooms, auth verification, live task/comment sync, presence, typing/editing indicators, notification center
+- [x] **Phase 1: Foundation** — Setup, MongoDB Atlas config, Auth, Onboarding, Design System, Landing Page, Dashboard Shell, Settings
+- [x] **Phase 2: Core SaaS Functionality** — Member management, single-use hashed invitations, RBAC (`OWNER`/`ADMIN`/`MEMBER`), concurrency-safe quota locks, project edit/archive/restore, task CRUD, native HTML5 drag-and-drop Kanban board
+- [x] **Phase 3: Live Sync & Alerts** — Socket.IO auth & rooms, live task/project/comment/activity/notification sync, multi-tab presence, task comments with `@email` mentions, persistent notifications, read-only activity feed, security hardening, and documentation
 - [ ] **Phase 4: Differentiating Features** — Smart Workload Balancer, Blocker Detection, Async Daily Standups, Task Dependencies, Deadline Risk Alerts, Team Decision Log
 - [ ] **Phase 5: Monetization & SaaS Architecture** — Full entitlement service, usage dashboards, demo-mode billing adapter, provider boundary for Stripe/Razorpay webhooks
 - [ ] **Phase 6: Quality & Launch Readiness** — Calendar, Analytics (`recharts`), security audit, expanded test coverage, deployment configs & docs
 
-## Phase 1 Completed Features
-- Root workspace scripts (`package.json`), `.gitignore`, `.env.example`, `README.md`
-- Backend Auth API (`register`, `login`, `logout`, `me`, `profile`, `change-password`, `forgot-password`, `reset-password`, `onboarding/complete`, `delete account`) with `HttpOnly` JWT cookies & `tokenVersion` revocation
-- Frontend design system, public Landing Page, Auth pages, Onboarding wizard, `AppShell`, and `SettingsPage`
+## Phase 3 Completed Milestones
+- **Milestone 1 — Dependencies & Models:** Installed `socket.io` (server) & `socket.io-client` (client); added `TaskComment`, `Notification` (partial unique `dedupeKey` index, `select: false`), `ActivityLog` (immutable), `collabValidators.ts`, and safe `authService.deleteUserAccount` cleanup preserving shared-workspace history.
+- **Milestone 2 — REST Services & Routes:** Added `activityService`, `notificationService`, `commentService`, controllers, routes, `validateQuery` middleware, task/project service integrations (strictly after DB writes), `Deleted user` fallback, metadata sanitization, and `server/tests/comments.test.ts`.
+- **Milestone 3 — Socket.IO Server & Presence:** Added `presenceStore.ts`, `emitter.ts` (typed envelopes, no-op when uninitialized, room eviction helpers), and `socket/index.ts` (cookie JWT + `tokenVersion` handshake auth, Zod payload checks, authorized workspace/project rooms). Added `socket.io-client` devDependency to `server/` and `server/tests/realtime.test.ts`.
+- **Milestone 4 — Frontend Socket & Notifications:** Added Vite `/socket.io` WS proxy, `SocketContext` (StrictMode-safe lifecycle, reconnect rejoin, 200-entry `eventId` deduplication, envelope validation), `NotificationBell` (unread badge, mark one/all read, retry/empty states, reconnect REST sync), and integrated into `App.tsx` and `AppShell.tsx`. Added `client/src/test/phase3-m4.test.tsx`.
+- **Milestone 5 — Frontend Live Board, Comments, Activity & Presence:** Extended `SocketContext` with `onlineUserIds` & `joinProject`; built `TaskCommentsModal` and `ProjectActivityPanel`; wired live task/project sync, comments, activity, and online count into `ProjectBoardPage`; added online/offline indicators to `TeamPage`. Added `client/src/test/phase3-m5.test.tsx`.
+- **Milestone 6 — Final Verification & Documentation:**
+  - Wired `DashboardPage` to `project:created` / `project:updated` (deduped, archive/restore live updates, removes card immediately if `MEMBER` loses access, live active project metric, reconnect REST reconciliation).
+  - Updated `AppShell` status indicator to `Phase 3 Active`.
+  - **Security fix found during review:** Added `disconnectUserSockets` in `server/src/socket/emitter.ts` and called it from `authService.deleteUserAccount` so a deleted user's active sockets disconnect immediately instead of continuing to receive room broadcasts.
+  - Added `client/src/test/phase3-m6.test.tsx` and an account-deletion socket disconnect test in `server/tests/realtime.test.ts`.
+  - Updated `README.md` with full Phase 3 architecture, event catalog, env/deployment guide, and manual two-tab testing checklist.
 
-## Phase 2 Completed Features
-- **Models & Safeguards:**
-  - `Invitation` model with SHA-256 `tokenHash` (`select: false`), 7-day expiry, single-use status transitions, and partial unique index preventing duplicate `PENDING` invites per `(workspaceId, email)`
-  - `Task` model (`TODO`/`IN_PROGRESS`/`REVIEW`/`DONE`, `LOW`/`MEDIUM`/`HIGH`/`URGENT`, `assigneeId`, `dueDate`, `createdBy`, `position`, compound indexes)
-  - Concurrency-safe atomic MongoDB lease helper (`server/src/utils/quotaLock.ts`) on `Subscription` and `User` so simultaneous requests cannot exceed workspace, member, or active-project quotas
-  - Updated `authService.deleteUserAccount` to clean up `Task` and `Invitation` records for deleted solo workspaces and unassign tasks elsewhere
-- **Backend API:**
-  - Workspace member list, role updates (`OWNER` only; blocks modifying/assigning `OWNER`), member removal (unassigns tasks & removes project access; blocks removing `OWNER` or `ADMIN` removing `ADMIN`)
-  - Invitation create (atomic seat quota check; `ADMIN` can only invite `MEMBER`; `devInviteUrl` returned and logged **only in `development`**, never in `production`), list with computed `EXPIRED` status, revoke, safe public preview, and atomic single-use email-matched accept
-  - Project detail with real task counts, project edit (details, dates, member assignment), and archive/restore (re-checks active project limit on restore)
-  - Task CRUD (`GET` with `status`/`priority`/`assigneeId`/`search` filters, `POST`, `GET /:taskId`, `PATCH`, `DELETE`) with strict workspace + project scoping, `MEMBER` authorization checks, and archived-project write protection
-- **Frontend:**
-  - `TeamPage` (`/app/team`): member table, seat quota bar, role dropdown (`OWNER`), member removal confirmation, Invite Member modal with dev-only copyable link, and invitation status table with revoke
-  - `AcceptInvitePage` (`/invitations/accept`): public invite preview, auth redirect with `returnTo` support in `LoginPage`/`RegisterPage`, email-mismatch warning, and expired/revoked/accepted handling
-  - Updated `DashboardPage`: Active/Archived toggle, Edit Project modal with member assignment, Archive/Restore confirmation dialogs, project links to Kanban board, and Team shortcut
-  - `ProjectBoardPage` (`/app/projects/:projectId`): 4-column responsive Kanban board (`To Do`, `In Progress`, `Review`, `Done`) using **native HTML5 Drag and Drop** plus accessible quick-status selector, assignee/priority/search filters, overdue highlighting, optimistic move with rollback on API failure, and Create/Edit/Delete Task modal
-  - Updated `AppShell` navigation (`Overview`, `Team`, `Settings`)
-  - Fixed `useCallback` dependencies in `DashboardPage`, `TeamPage`, and `ProjectBoardPage` to use primitive workspace IDs instead of object references
+## Verified Automated Test & Build Results
+- **Backend typecheck (`npm --prefix server run typecheck`):** **PASS** (0 errors)
+- **Backend build (`npm --prefix server run build`):** **PASS**
+- **Backend tests (`npm --prefix server run test`):** **6 test files passed, 31/31 tests passed** (`5.71s`)
+  - `tests/auth.test.ts` (9/9)
+  - `tests/workspace.test.ts` (2/2)
+  - `tests/team.test.ts` (7/7)
+  - `tests/tasks.test.ts` (4/4)
+  - `tests/comments.test.ts` (4/4)
+  - `tests/realtime.test.ts` (5/5)
+- **Frontend typecheck (`npm --prefix client run typecheck`):** **PASS** (0 errors)
+- **Frontend build (`npm --prefix client run build`):** **PASS** (`4.93s`, CSS 42.37 kB, JS 465.25 kB / 134.15 kB gzip)
+- **Frontend tests (`npm --prefix client run test`):** **5 test files passed, 18/18 tests passed** (`4.80s`)
+  - `src/test/app.test.tsx` (3/3)
+  - `src/test/phase2.test.tsx` (4/4)
+  - `src/test/phase3-m4.test.tsx` (5/5)
+  - `src/test/phase3-m5.test.tsx` (4/4)
+  - `src/test/phase3-m6.test.tsx` (2/2)
 
-## Incomplete / Manual Configuration Required
-- **Real email sending:** Outbound SMTP/email API is intentionally not configured yet. Password reset and invitation links log to the console only when `NODE_ENV=development` (and never in production).
-- **Live MongoDB Atlas verification:** Tests run against `mongodb-memory-server`. Manual end-to-end verification in a browser against your live Atlas cluster (`server/.env`) is still needed.
-- **Not included in Phase 2 (by design):** Ownership transfer UI, permanent project deletion, task comments/attachments, Socket.IO real-time updates (Phase 3), and billing checkout (Phase 5).
+## Known Limitations & Remaining Manual Steps
+- **Manual two-tab walkthrough against live MongoDB Atlas** is documented in `README.md` and has not been claimed as completed automatically.
+- **Email delivery:** Password reset and invitation links use the dev console logger (`server/src/services/emailService.ts`); configure SMTP / Resend before production use.
+- **Single-instance presence:** `presenceStore.ts` is in-memory; multi-instance production deployments require a Redis adapter/store.
+- **Notification list window:** Bell dropdown fetches the 20 latest notifications (`limit=20`); full paginated notification history page is deferred.
+- **Project activity scope:** Tracks project, task, and comment events; workspace-level membership/invitation events are not logged in `ActivityLog` yet.
 
-## Verified Test & Build Results
-- **Server typecheck & build:** `tsc -p tsconfig.json --noEmit` & `tsc -p tsconfig.json` — **PASS** (0 errors)
-- **Server integration tests (`npm --prefix server run test`):** Vitest + Supertest + `mongodb-memory-server` — **4 test files passed, 18/18 tests passed** (`3.91s`)
-  - `tests/auth.test.ts` (9 tests) — **PASS**
-  - `tests/workspace.test.ts` (2 tests) — **PASS**
-  - `tests/team.test.ts` (4 tests, incl. single-use/wrong-email/expired/revoked invites, RBAC/escalation, concurrent 8-invite quota test, and production log/response secret check) — **PASS**
-  - `tests/tasks.test.ts` (3 tests, incl. concurrent 6-project quota test, archive/restore limit check, task CRUD/filters, `MEMBER` project scoping, cross-workspace isolation, invalid IDs) — **PASS**
-- **Client typecheck & production build:** `tsc -b --noEmit` & `vite build` — **PASS** (`3.12s`, `dist/index.html` 0.93 kB, CSS 40.71 kB, JS 397.79 kB / 114.07 kB gzip)
-- **Client tests (`npm --prefix client run test`):** Vitest + React Testing Library — **2 test files passed, 7/7 tests passed** (`3.92s`)
-  - `src/test/app.test.tsx` (3 tests) — **PASS**
-  - `src/test/phase2.test.tsx` (4 tests: Kanban columns/empty states/filters, quick-status selector & drag-and-drop move, TeamPage OWNER vs MEMBER controls) — **PASS**
-
-## Next Implementation Steps (Phase 3)
-1. Install `socket.io` (server) and `socket.io-client` (client).
-2. Add authenticated Socket.IO handshake verifying `HttpOnly` JWT cookie and authorized workspace/project rooms.
-3. Implement real-time task create/update/delete/status sync across open clients with reconnection handling.
-4. Add `TaskComment` model, REST API, and real-time comments inside task details.
-5. Add live team presence indicators and persistent in-app `Notification` center.
+## Next Phase
+- **Phase 4 — Differentiating Features:** Smart Workload Balancer, Blocker Detection, Async Daily Standups, Task Dependencies, Deadline Risk Alerts, and Team Decision Log.

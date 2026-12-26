@@ -1,11 +1,14 @@
 import type {
+  ActivityLogItem,
   InvitationPreview,
   InvitationRole,
+  NotificationItem,
   PlanDefinition,
   Project,
   ProjectPriority,
   ProjectStatus,
   Task,
+  TaskComment,
   TaskCounts,
   TaskPriority,
   TaskStatus,
@@ -263,6 +266,76 @@ export const invitationApi = {
     return apiRequest<{ workspaceId: string; workspaceName: string; role: InvitationRole }>(
       '/invitations/accept',
       { method: 'POST', body: { token } }
+    );
+  },
+};
+
+export const commentApi = {
+  list(workspaceId: string, projectId: string, taskId: string) {
+    return apiRequest<{ comments: TaskComment[] }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/comments`
+    );
+  },
+  create(
+    workspaceId: string,
+    projectId: string,
+    taskId: string,
+    input: { content: string; mentionedUserIds?: string[] }
+  ) {
+    return apiRequest<{ comment: TaskComment }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/comments`,
+      { method: 'POST', body: input }
+    );
+  },
+  remove(workspaceId: string, projectId: string, taskId: string, commentId: string) {
+    return apiRequest<{ deleted: boolean }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/comments/${commentId}`,
+      { method: 'DELETE' }
+    );
+  },
+};
+
+export const activityApi = {
+  list(workspaceId: string, projectId: string, params?: { limit?: number; before?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.before) qs.set('before', params.before);
+    const query = qs.toString();
+    return apiRequest<{ activities: ActivityLogItem[]; nextCursor: string | null }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/activity${query ? `?${query}` : ''}`
+    );
+  },
+};
+
+export const notificationApi = {
+  list(params?: {
+    workspaceId?: string;
+    unreadOnly?: boolean;
+    limit?: number;
+    before?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params?.unreadOnly !== undefined) qs.set('unreadOnly', String(params.unreadOnly));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.before) qs.set('before', params.before);
+    const query = qs.toString();
+    return apiRequest<{
+      notifications: NotificationItem[];
+      unreadCount: number;
+      nextCursor: string | null;
+    }>(`/notifications${query ? `?${query}` : ''}`);
+  },
+  markRead(notificationId: string) {
+    return apiRequest<{ notification: NotificationItem; unreadCount: number }>(
+      `/notifications/${notificationId}/read`,
+      { method: 'PATCH' }
+    );
+  },
+  markAllRead(workspaceId?: string) {
+    return apiRequest<{ modifiedCount: number; unreadCount: number }>(
+      '/notifications/read-all',
+      { method: 'PATCH', body: workspaceId ? { workspaceId } : {} }
     );
   },
 };

@@ -6,16 +6,21 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Calendar,
+  History,
+  MessageSquare,
   Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
+import { ProjectActivityPanel } from '../../components/app/ProjectActivityPanel';
+import { TaskCommentsModal } from '../../components/app/TaskCommentsModal';
 import type { AppShellOutletContext } from '../../components/layout/AppShell';
 import { Button } from '../../components/ui/Button';
 import { Input, Select, Textarea } from '../../components/ui/Input';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { Avatar, Badge, Card, Skeleton } from '../../components/ui/Primitives';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { useToast } from '../../context/ToastContext';
 import { ApiError } from '../../services/api';
 import { workspaceApi } from '../../services/endpoints';
@@ -57,6 +62,7 @@ function isOverdue(task: Task): boolean {
 export function ProjectBoardPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const { user, activeWorkspace, refreshSession } = useAuth();
+  const { subscribe, joinProject, reconnectCount, onlineUserIds } = useSocket();
   const { searchQuery } = useOutletContext<AppShellOutletContext>();
   const { success, error: showError } = useToast();
 
@@ -65,6 +71,10 @@ export function ProjectBoardPage() {
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Comments modal & Activity panel
+  const [commentsTaskId, setCommentsTaskId] = useState<string | null>(null);
+  const [showActivity, setShowActivity] = useState(false);
 
   // Filters
   const [assigneeFilter, setAssigneeFilter] = useState('');
@@ -99,9 +109,9 @@ export function ProjectBoardPage() {
   const canManageProject = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
   const isArchived = project?.status === 'ARCHIVED';
 
-  const loadBoard = useCallback(async () => {
+  const loadBoard = useCallback(async (showSpinner = true) => {
     if (!workspaceId || !projectId) return;
-    setIsLoading(true);
+    if (showSpinner) setIsLoading(true);
     setLoadError(null);
     try {
       const [projRes, tasksRes, memRes] = await Promise.all([
@@ -115,13 +125,84 @@ export function ProjectBoardPage() {
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.message : 'Unable to load project board.');
     } finally {
-      setIsLoading(false);
+      if (showSpinner) setIsLoading(false);
     }
   }, [workspaceId, projectId]);
 
   useEffect(() => {
-    loadBoard();
+    loadBoard(true);
   }, [loadBoard]);
+
+  // Join the authorized project room on mount and leave on unmount / route change.
+  useEffect(() => {
+    if (!workspaceId || !projectId) return;
+    return joinProject(workspaceId, projectId);
+  }, [workspaceId, projectId, joinProject]);
+
+  // Quietly reconcile board state with REST after socket reconnect.
+  useEffect(() => {
+    if (workspaceId && projectId && reconnectCount > 0) {
+      loadBoard(false);
+    }
+  }, [workspaceId, projectId, reconnectCount, loadBoard]);
+
+  // Subscribe to real-time task & project updates with deduplication and stale-event protection.
+  useEffect(() => {
+    if (!workspaceId || !projectId) return;
+
+    const unsubCreated = subscribe<{ task?: Task }>('task:created', (envelope) => {
+      if (envelope.workspaceId !== workspaceId || envelope.projectId !== projectId) return;
+      const incoming = envelope.data?.task;
+      if (!incoming || typeof incoming.id !== 'string') return;
+      setTasks((prev) => {
+        if (prev.some((t) => t.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+    });
+
+    const unsubUpdated = subscribe<{ task?: Task }>('task:updated', (envelope) => {
+      if (envelope.workspaceId !== workspaceId || envelope.projectId !== projectId) return;
+      const incoming = envelope.data?.task;
+      if (!incoming || typeof incoming.id !== 'string') return;
+      setTasks((prev) =>
+        prev.map((t) => {
+          if (t.id !== incoming.id) return t;
+          // Ignore stale events whose updatedAt is older than the currently displayed task.
+          if (new Date(incoming.updatedAt).getTime() < new Date(t.updatedAt).getTime()) {
+            return t;
+          }
+          return incoming;
+        })
+      );
+    });
+
+    const unsubDeleted = subscribe<{ taskId?: string }>('task:deleted', (envelope) => {
+      if (envelope.workspaceId !== workspaceId || envelope.projectId !== projectId) return;
+      const deletedId = envelope.data?.taskId;
+      if (!deletedId) return;
+      setTasks((prev) => prev.filter((t) => t.id !== deletedId));
+      setCommentsTaskId((current) => (current === deletedId ? null : current));
+    });
+
+    const unsubProjectUpdated = subscribe<{ project?: Project }>('project:updated', (envelope) => {
+      if (envelope.workspaceId !== workspaceId || envelope.projectId !== projectId) return;
+      const incoming = envelope.data?.project;
+      if (!incoming || incoming.id !== projectId) return;
+      setProject((prev) => {
+        if (prev && new Date(incoming.updatedAt).getTime() < new Date(prev.updatedAt).getTime()) {
+          return prev;
+        }
+        return incoming;
+      });
+    });
+
+    return () => {
+      unsubCreated();
+      unsubUpdated();
+      unsubDeleted();
+      unsubProjectUpdated();
+    };
+  }, [workspaceId, projectId, subscribe]);
 
   const assignableMembers = useMemo(() => {
     if (!project) return members;
@@ -326,6 +407,21 @@ export function ProjectBoardPage() {
   }
 
   const hasFilters = Boolean(assigneeFilter || priorityFilter || searchQuery.trim());
+  const commentsTask = useMemo(
+    () => (commentsTaskId ? tasks.find((t) => t.id === commentsTaskId) ?? null : null),
+    [commentsTaskId, tasks]
+  );
+  const projectMemberList = useMemo(() => {
+    if (!project) return [];
+    const allowedIds = new Set(project.memberIds);
+    return members.filter(
+      (m) => m.role === 'OWNER' || m.role === 'ADMIN' || allowedIds.has(m.userId)
+    );
+  }, [members, project]);
+  const onlineProjectCount = useMemo(() => {
+    const onlineSet = new Set(onlineUserIds);
+    return projectMemberList.filter((m) => onlineSet.has(m.userId)).length;
+  }, [projectMemberList, onlineUserIds]);
 
   if (isLoading) {
     return (
@@ -388,6 +484,24 @@ export function ProjectBoardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onlineProjectCount > 0 && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"
+                title="Online project members"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                {onlineProjectCount} online
+              </span>
+            )}
+            <Button
+              variant={showActivity ? 'secondary' : 'outline'}
+              size="sm"
+              leftIcon={<History className="h-4 w-4" />}
+              onClick={() => setShowActivity((v) => !v)}
+              aria-expanded={showActivity}
+            >
+              Activity
+            </Button>
             {canManageProject && (
               <Button
                 variant="outline"
@@ -422,6 +536,10 @@ export function ProjectBoardPage() {
           This project is archived. Tasks are read-only until an Owner or Admin restores the
           project.
         </div>
+      )}
+
+      {showActivity && workspaceId && projectId && (
+        <ProjectActivityPanel workspaceId={workspaceId} projectId={projectId} />
       )}
 
       {/* Filter Toolbar */}
@@ -588,51 +706,58 @@ export function ProjectBoardPage() {
                         </div>
 
                         {/* Accessible quick-status selector & action buttons */}
-                        {(editable || deletable) && (
-                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-                            {editable ? (
-                              <select
-                                aria-label={`Move ${task.title} status`}
-                                value={task.status}
-                                onChange={(e) =>
-                                  moveTaskToStatus(task, e.target.value as TaskStatus)
-                                }
-                                className="h-7 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-medium text-slate-600 focus:border-blue-500 focus:outline-none"
-                              >
-                                {COLUMNS.map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.label}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <span />
-                            )}
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                          {editable ? (
+                            <select
+                              aria-label={`Move ${task.title} status`}
+                              value={task.status}
+                              onChange={(e) =>
+                                moveTaskToStatus(task, e.target.value as TaskStatus)
+                              }
+                              className="h-7 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-medium text-slate-600 focus:border-blue-500 focus:outline-none"
+                            >
+                              {COLUMNS.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span />
+                          )}
 
-                            <div className="flex items-center gap-1">
-                              {editable && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditTask(task)}
-                                  aria-label={`Edit ${task.title}`}
-                                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                              {deletable && (
-                                <button
-                                  type="button"
-                                  onClick={() => setTaskToDelete(task)}
-                                  aria-label={`Delete ${task.title}`}
-                                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setCommentsTaskId(task.id)}
+                              aria-label={`Comments for ${task.title}`}
+                              title="Comments"
+                              className="rounded p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                            </button>
+                            {editable && (
+                              <button
+                                type="button"
+                                onClick={() => openEditTask(task)}
+                                aria-label={`Edit ${task.title}`}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {deletable && (
+                              <button
+                                type="button"
+                                onClick={() => setTaskToDelete(task)}
+                                aria-label={`Delete ${task.title}`}
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </div>
                     );
                   })
@@ -764,6 +889,19 @@ export function ProjectBoardPage() {
         }
         confirmLabel={isArchived ? 'Restore project' : 'Archive project'}
       />
+
+      {workspaceId && projectId && (
+        <TaskCommentsModal
+          isOpen={Boolean(commentsTask)}
+          onClose={() => setCommentsTaskId(null)}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          task={commentsTask}
+          projectMembers={projectMemberList}
+          isArchived={isArchived}
+          canModerate={canManageProject}
+        />
+      )}
     </div>
   );
 }

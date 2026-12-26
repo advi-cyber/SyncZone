@@ -146,6 +146,16 @@ vi.mock('../context/AuthContext', () => ({
   }),
 }));
 
+vi.mock('../context/SocketContext', () => ({
+  useSocket: () => ({
+    connectionStatus: 'connected',
+    reconnectCount: 0,
+    onlineUserIds: [],
+    subscribe: () => () => {},
+    joinProject: () => () => {},
+  }),
+}));
+
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify({ success: true, data }), {
     status,

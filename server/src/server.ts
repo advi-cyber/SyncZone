@@ -2,6 +2,7 @@ import http from 'http';
 import { createApp } from './app';
 import { connectDatabase, disconnectDatabase } from './config/db';
 import { getEnv } from './config/env';
+import { closeSocketServer, initSocketServer } from './socket';
 
 async function bootstrap() {
   const env = getEnv();
@@ -16,6 +17,7 @@ async function bootstrap() {
 
   const app = createApp();
   const server = http.createServer(app);
+  initSocketServer(server);
 
   server.listen(env.PORT, () => {
     console.info(`[SyncZone] API server running on http://localhost:${env.PORT} (${env.NODE_ENV})`);
@@ -23,16 +25,22 @@ async function bootstrap() {
 
   const shutdown = (signal: string) => {
     console.info(`[SyncZone] Received ${signal}. Closing server gracefully...`);
-    server.close(async () => {
-      try {
-        await disconnectDatabase();
-        console.info('[SyncZone] MongoDB disconnected cleanly.');
-        process.exit(0);
-      } catch (err) {
-        console.error('[SyncZone] Error during shutdown:', (err as Error).message);
-        process.exit(1);
-      }
-    });
+    closeSocketServer()
+      .catch((err) => {
+        console.error('[SyncZone] Error closing Socket.IO:', (err as Error).message);
+      })
+      .finally(() => {
+        server.close(async () => {
+          try {
+            await disconnectDatabase();
+            console.info('[SyncZone] MongoDB disconnected cleanly.');
+            process.exit(0);
+          } catch (err) {
+            console.error('[SyncZone] Error during shutdown:', (err as Error).message);
+            process.exit(1);
+          }
+        });
+      });
 
     // Force exit if connections hang too long
     setTimeout(() => {

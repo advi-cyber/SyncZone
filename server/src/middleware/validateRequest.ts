@@ -19,3 +19,23 @@ export function validateBody(schema: ValidatableSchema) {
     next();
   };
 }
+
+export function validateQuery(schema: ValidatableSchema) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const result = schema.safeParse(req.query);
+    if (!result.success) {
+      const details = result.error.issues.map((issue) => ({
+        field: issue.path.join('.'),
+        message: issue.message,
+      }));
+      next(new AppError('Please check the query parameters.', 400, 'VALIDATION_ERROR', details));
+      return;
+    }
+    resQueryStore(req, result.data);
+    next();
+  };
+}
+
+function resQueryStore(req: Request, data: unknown): void {
+  Object.assign(req, { validatedQuery: data });
+}

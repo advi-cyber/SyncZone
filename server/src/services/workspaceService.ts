@@ -1,12 +1,18 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { PLANS, type PlanTier } from '../config/plans';
+import { ActivityLog } from '../models/ActivityLog';
 import { Project, type ProjectPriority, type ProjectStatus } from '../models/Project';
 import { Subscription } from '../models/Subscription';
 import { Task } from '../models/Task';
 import { User } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember, type WorkspaceRole } from '../models/WorkspaceMember';
+import {
+  emitActivityCreated,
+  emitProjectEvent,
+  evictUserFromProject,
+} from '../socket/emitter';
 import { AppError } from '../utils/AppError';
 import { withUserWorkspaceQuotaLock, withWorkspaceQuotaLock } from '../utils/quotaLock';
 
@@ -380,11 +386,59 @@ export async function createWorkspaceProject(
   });
 
   // Mark onboarding complete when the user creates their first project.
-  await User.findByIdAndUpdate(userId, {
-    $set: { onboardingCompleted: true, activeWorkspaceId: workspaceId },
+  const [, createdActivity] = await Promise.all([
+    User.findByIdAndUpdate(userId, {
+      $set: { onboardingCompleted: true, activeWorkspaceId: workspaceId },
+    }),
+    ActivityLog.create({
+      workspaceId,
+      projectId: project._id,
+      actorId: userId,
+      action: 'PROJECT_CREATED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      summary: `Created project "${project.name}"`,
+      metadata: { priority: project.priority },
+    }),
+  ]);
+
+  const projectDTO = serializeProject(project);
+  const authorizedMembers = await WorkspaceMember.find({
+    workspaceId,
+    $or: [{ role: { $in: ['OWNER', 'ADMIN'] } }, { userId: { $in: project.memberIds } }],
+  })
+    .select('userId')
+    .lean();
+  emitProjectEvent(
+    'project:created',
+    workspaceId,
+    userId,
+    projectDTO,
+    authorizedMembers.map((m) => m.userId.toString())
+  );
+
+  const actorUser = await User.findById(userId).select('name avatarColor').lean();
+  emitActivityCreated(workspaceId, project._id.toString(), userId, {
+    id: createdActivity._id.toString(),
+    workspaceId,
+    projectId: project._id.toString(),
+    taskId: null,
+    actor: actorUser
+      ? {
+          id: actorUser._id.toString(),
+          name: actorUser.name,
+          avatarColor: actorUser.avatarColor ?? '#2563EB',
+        }
+      : { id: null, name: 'Deleted user', avatarColor: '#64748B' },
+    action: createdActivity.action,
+    entityType: createdActivity.entityType,
+    entityId: createdActivity.entityId.toString(),
+    summary: createdActivity.summary,
+    metadata: { priority: project.priority },
+    createdAt: createdActivity.createdAt,
   });
 
-  return serializeProject(project);
+  return projectDTO;
 }
 
 export async function updateWorkspaceProject(
@@ -398,7 +452,8 @@ export async function updateWorkspaceProject(
     startDate?: string | null;
     endDate?: string | null;
     memberIds?: string[];
-  }
+  },
+  actor?: { id: string; name?: string }
 ): Promise<ProjectDTO> {
   if (!mongoose.isValidObjectId(projectId)) {
     throw new AppError('Invalid project ID.', 400, 'INVALID_PROJECT_ID');
@@ -415,6 +470,8 @@ export async function updateWorkspaceProject(
       throw new AppError('Project not found in this workspace.', 404, 'PROJECT_NOT_FOUND');
     }
 
+    const prevStatus = project.status;
+    const prevMemberIds = new Set(project.memberIds.map((id) => id.toString()));
     const nextStart =
       input.startDate !== undefined
         ? input.startDate
@@ -455,6 +512,81 @@ export async function updateWorkspaceProject(
     if (validatedMemberIds !== undefined) project.memberIds = validatedMemberIds;
 
     await project.save();
-    return serializeProject(project);
+
+    const projectDTO = serializeProject(project);
+    const nextMemberSet = new Set(projectDTO.memberIds);
+    const removedMemberIds = Array.from(prevMemberIds).filter((id) => !nextMemberSet.has(id));
+
+    // Query authorized recipients (OWNER/ADMIN + current project.memberIds) so private project
+    // updates are never broadcast to unassigned MEMBERs.
+    const workspaceMembers = await WorkspaceMember.find({ workspaceId })
+      .select('userId role')
+      .lean();
+    const roleMap = new Map(workspaceMembers.map((m) => [m.userId.toString(), m.role]));
+    const authorizedRecipientIds = workspaceMembers
+      .filter((m) => m.role === 'OWNER' || m.role === 'ADMIN' || nextMemberSet.has(m.userId.toString()))
+      .map((m) => m.userId.toString());
+
+    // Evict any MEMBER removed from project.memberIds from the live project room immediately.
+    for (const removedId of removedMemberIds) {
+      if (roleMap.get(removedId) === 'MEMBER') {
+        await evictUserFromProject(workspaceId, projectDTO.id, removedId);
+      }
+    }
+
+    if (actor) {
+      const actorName = actor.name || 'Team member';
+      let action: 'PROJECT_ARCHIVED' | 'PROJECT_RESTORED' | 'PROJECT_UPDATED' = 'PROJECT_UPDATED';
+      let summary = `${actorName} updated project "${project.name}"`;
+      if (prevStatus === 'ACTIVE' && project.status === 'ARCHIVED') {
+        action = 'PROJECT_ARCHIVED';
+        summary = `${actorName} archived project "${project.name}"`;
+      } else if (prevStatus === 'ARCHIVED' && project.status === 'ACTIVE') {
+        action = 'PROJECT_RESTORED';
+        summary = `${actorName} restored project "${project.name}"`;
+      }
+
+      const createdActivity = await ActivityLog.create({
+        workspaceId,
+        projectId: project._id,
+        actorId: actor.id,
+        action,
+        entityType: 'PROJECT',
+        entityId: project._id,
+        summary,
+        metadata: { status: project.status, priority: project.priority },
+      });
+
+      const actorUser = await User.findById(actor.id).select('name avatarColor').lean();
+      emitActivityCreated(workspaceId, projectDTO.id, actor.id, {
+        id: createdActivity._id.toString(),
+        workspaceId,
+        projectId: projectDTO.id,
+        taskId: null,
+        actor: actorUser
+          ? {
+              id: actorUser._id.toString(),
+              name: actorUser.name,
+              avatarColor: actorUser.avatarColor ?? '#2563EB',
+            }
+          : { id: null, name: 'Deleted user', avatarColor: '#64748B' },
+        action: createdActivity.action,
+        entityType: createdActivity.entityType,
+        entityId: createdActivity.entityId.toString(),
+        summary: createdActivity.summary,
+        metadata: { status: project.status, priority: project.priority },
+        createdAt: createdActivity.createdAt,
+      });
+    }
+
+    emitProjectEvent(
+      'project:updated',
+      workspaceId,
+      actor?.id ?? '',
+      projectDTO,
+      authorizedRecipientIds
+    );
+
+    return projectDTO;
   });
 }

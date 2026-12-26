@@ -1,12 +1,16 @@
 import bcrypt from 'bcryptjs';
 import { getAllowedOrigins, getEnv } from '../config/env';
+import { ActivityLog } from '../models/ActivityLog';
 import { Invitation } from '../models/Invitation';
+import { Notification } from '../models/Notification';
 import { Project } from '../models/Project';
 import { Subscription } from '../models/Subscription';
 import { Task } from '../models/Task';
+import { TaskComment } from '../models/TaskComment';
 import { User, pickAvatarColor, type IUser } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember } from '../models/WorkspaceMember';
+import { disconnectUserSockets } from '../socket/emitter';
 import { AppError } from '../utils/AppError';
 import { generateSecureToken, hashToken, signAuthToken } from '../utils/tokens';
 import { sendPasswordResetEmail } from './emailService';
@@ -235,6 +239,9 @@ export async function deleteUserAccount(userId: string, password: string) {
 
   const ownedIds = ownedWorkspaces.map((ws) => ws._id);
   if (ownedIds.length > 0) {
+    await TaskComment.deleteMany({ workspaceId: { $in: ownedIds } });
+    await ActivityLog.deleteMany({ workspaceId: { $in: ownedIds } });
+    await Notification.deleteMany({ workspaceId: { $in: ownedIds } });
     await Task.deleteMany({ workspaceId: { $in: ownedIds } });
     await Invitation.deleteMany({ workspaceId: { $in: ownedIds } });
     await Project.deleteMany({ workspaceId: { $in: ownedIds } });
@@ -243,9 +250,17 @@ export async function deleteUserAccount(userId: string, password: string) {
     await Workspace.deleteMany({ _id: { $in: ownedIds } });
   }
 
-  // Remove user's memberships, task assignments, and project references elsewhere.
+  // Clean up only the deleted user's own notifications, memberships, task assignments,
+  // and stale mention references elsewhere — never delete other users' comments,
+  // notifications, or project activity logs in shared workspaces.
+  await Notification.deleteMany({ recipientId: user._id });
+  await TaskComment.updateMany(
+    { mentionedUserIds: user._id },
+    { $pull: { mentionedUserIds: user._id } }
+  );
   await WorkspaceMember.deleteMany({ userId: user._id });
   await Task.updateMany({ assigneeId: user._id }, { $set: { assigneeId: null } });
   await Project.updateMany({ memberIds: user._id }, { $pull: { memberIds: user._id } });
   await User.deleteOne({ _id: user._id });
+  await disconnectUserSockets(user._id.toString());
 }

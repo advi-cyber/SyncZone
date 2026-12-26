@@ -2,7 +2,7 @@
 
 > **Keep your team aligned. Keep your work moving.**
 
-SyncZone is a production-minded, monetization-ready SaaS team collaboration and project management platform built with React, TypeScript, Tailwind CSS, Node.js, Express, and MongoDB Atlas.
+SyncZone is a production-minded, monetization-ready SaaS team collaboration and project management platform built with React, TypeScript, Tailwind CSS, Node.js, Express, Socket.IO, and MongoDB Atlas.
 
 It focuses on three problems small teams hit every day:
 1. **Uneven workload distribution**
@@ -11,26 +11,30 @@ It focuses on three problems small teams hit every day:
 
 ---
 
-## Current Status: Phase 2 Complete (Core SaaS Functionality)
+## Current Status: Phase 3 Complete (Live Sync & Alerts)
 
-See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the live checklist of completed work, remaining phases, known limitations, and verified test results.
+See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and remaining roadmap.
 
-### What works through Phase 2
-- **Phase 1 (Foundation):** Express + TypeScript + MongoDB Atlas API, Zod env & request validation, Helmet, restricted CORS, rate limiting, `HttpOnly` JWT cookies with `tokenVersion` revocation, registration/login/logout, profile & password management, forgot/reset password (dev console email abstraction), account deletion safeguard, public marketing landing page, onboarding wizard, and responsive `AppShell`.
-- **Workspace Members & Invitations:** Member directory, seat quota tracking, single-use SHA-256 hashed 7-day invitation tokens, duplicate-invite & existing-member prevention, public safe invite preview, email-matched acceptance flow, revocation, and dev-only invite URL helper (never exposed in production responses or logs).
-- **Roles & Permissions (`OWNER`, `ADMIN`, `MEMBER`):** Server-enforced RBAC across workspace, member, invitation, project, and task endpoints. `MEMBER` accounts can only access projects they are assigned to, edit tasks they created or are assigned to, and delete tasks they created.
-- **Project Management:** Create, edit, archive, and restore projects, assign workspace members to projects, Active/Archived toggle, and atomic concurrency-safe active-project quota checks.
-- **Task Management & Kanban Board:** Full task CRUD (`title`, `description`, `status`, `priority`, `assignee`, `dueDate`, `createdBy`, timestamps), 4-column responsive Kanban board (`To Do`, `In Progress`, `Review`, `Done`) using native HTML5 drag-and-drop **plus** an accessible quick-status dropdown, assignee/priority/search filters, overdue highlighting, optimistic move with rollback on API error, and graceful empty columns.
-- **Concurrency-Safe Quota Enforcement:** Short-lived atomic MongoDB lease locks (`server/src/utils/quotaLock.ts`) prevent concurrent requests from overshooting workspace, member, or active project plan limits.
+### Implemented Through Phase 3
+- **Phase 1 — Foundation:** Express + TypeScript + MongoDB Atlas API, Zod validation, Helmet, restricted CORS, rate limiting, `HttpOnly` JWT cookies with `tokenVersion` revocation, register/login/logout, profile & password management, forgot/reset password (dev console email abstraction), password-confirmed account deletion, marketing landing page, onboarding wizard, and responsive `AppShell`.
+- **Phase 2 — Core SaaS:** Workspace member directory, single-use SHA-256 hashed 7-day invitations, `OWNER`/`ADMIN`/`MEMBER` RBAC enforced on backend, concurrency-safe atomic quota locks (`server/src/utils/quotaLock.ts`), project edit/archive/restore, full task CRUD, and 4-column responsive Kanban board with native HTML5 drag-and-drop + accessible quick-status selector.
+- **Phase 3 — Live Sync & Alerts:**
+  - Authenticated **Socket.IO** server attached to the existing HTTP server using `HttpOnly` JWT cookie + `tokenVersion` checks.
+  - Real-time synchronization for tasks (`task:created`, `task:updated`, `task:deleted`), comments (`comment:created`, `comment:deleted`), project activity (`activity:created`), notifications (`notification:new`, `notification:updated`), and authorized project updates (`project:created`, `project:updated`).
+  - Live multi-tab-aware **team presence** scoped strictly per workspace, with online/offline indicators on `TeamPage` and online counts on `ProjectBoardPage`.
+  - **Task comments** with inline `@email` mention validation (workspace + project access enforced), quick-mention chips, live updates, and safe `Deleted user` fallback.
+  - Persistent **in-app notifications** (`NotificationBell`) with unread badge, deduplication, individual & bulk mark-read, REST fallback, and reconnect reconciliation.
+  - Read-only **project activity feed** (`ProjectActivityPanel`) with cursor pagination, metadata sanitization, and live updates.
+  - Immediate room eviction on workspace member removal / project unassignment, and immediate socket disconnect on account deletion.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite 6, TypeScript, Tailwind CSS v4, React Router v7, Lucide React, Zod, native HTML5 Drag and Drop
-- **Backend:** Node.js, Express 4, TypeScript, MongoDB Atlas, Mongoose 8, JWT, `bcryptjs`, Zod
-- **Security:** Helmet, origin-restricted CORS with credentials, `express-rate-limit`, `HttpOnly` cookies, hashed single-use tokens, server-side RBAC, workspace/project data isolation
-- **Testing:** Vitest, Supertest, `mongodb-memory-server`, React Testing Library
+- **Frontend:** React 19, Vite 6, TypeScript, Tailwind CSS v4, React Router v7, Lucide React, Zod, Socket.IO Client, native HTML5 Drag and Drop
+- **Backend:** Node.js, Express 4, TypeScript, MongoDB Atlas, Mongoose 8, Socket.IO 4, JWT, `bcryptjs`, Zod
+- **Security:** Helmet, origin-restricted CORS with credentials, `express-rate-limit`, `HttpOnly` cookies, `tokenVersion` revocation, single-use hashed tokens, server-side RBAC, room-level authorization, workspace/project data isolation
+- **Testing:** Vitest, Supertest, `mongodb-memory-server`, `socket.io-client` (server integration tests), React Testing Library
 
 ---
 
@@ -40,25 +44,26 @@ See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the live checklist 
 synczone/
 ├── client/                  # React + Vite + TypeScript frontend
 │   └── src/
-│       ├── components/      # ui/, layout/, auth/
-│       ├── context/         # AuthContext, ToastContext
+│       ├── components/      # ui/, layout/, auth/, app/ (NotificationBell, TaskCommentsModal, ProjectActivityPanel)
+│       ├── context/         # AuthContext, SocketContext, ToastContext
 │       ├── pages/           # LandingPage, auth/, onboarding/, invitations/, app/
 │       ├── services/        # Typed API client & endpoint modules
 │       ├── types/           # Frontend TypeScript types
-│       └── test/            # Vitest + RTL tests (app.test.tsx, phase2.test.tsx)
-├── server/                  # Express + TypeScript + MongoDB backend
+│       └── test/            # app, phase2, phase3-m4, phase3-m5, phase3-m6 tests
+├── server/                  # Express + TypeScript + Socket.IO + MongoDB backend
 │   ├── src/
 │   │   ├── config/          # env validation, MongoDB connection, plans config
-│   │   ├── controllers/     # auth, workspace, member, task controllers
-│   │   ├── middleware/      # auth, RBAC, validation, rate limit, error handler
-│   │   ├── models/          # User, Workspace, WorkspaceMember, Invitation, Project, Task, Subscription
-│   │   ├── routes/          # health, plans, auth, invitations, workspaces (+ projects/tasks)
+│   │   ├── controllers/     # auth, workspace, member, task, comment, notification, activity
+│   │   ├── middleware/      # auth, RBAC, validation (body + query), rate limit, error handler
+│   │   ├── models/          # User, Workspace, WorkspaceMember, Invitation, Project, Task, TaskComment, Notification, ActivityLog, Subscription
+│   │   ├── routes/          # health, plans, auth, invitations, notifications, workspaces
 │   │   ├── services/        # Business logic & email abstraction
+│   │   ├── socket/          # index.ts (auth & rooms), emitter.ts (typed envelopes), presenceStore.ts
 │   │   ├── utils/           # AppError, asyncHandler, tokens, quotaLock, response helpers
-│   │   ├── validators/      # Zod schemas (auth, workspace/member/project, task)
+│   │   ├── validators/      # Zod schemas (auth, workspace/member/project, task, collab)
 │   │   ├── app.ts           # Express app factory
-│   │   └── server.ts        # Startup, DB connect, graceful shutdown
-│   └── tests/               # auth, workspace, team, tasks integration tests
+│   │   └── server.ts        # HTTP server + Socket.IO bootstrap + graceful shutdown
+│   └── tests/               # auth, workspace, team, tasks, comments, realtime integration tests
 ├── .env.example
 ├── .gitignore
 ├── DEVELOPMENT_PROGRESS.md
@@ -67,7 +72,31 @@ synczone/
 
 ---
 
-## Local Setup Instructions
+## Socket.IO Architecture & Event Catalog
+
+- **Handshake authentication:** Parses `HttpOnly` cookie (`COOKIE_NAME`), verifies JWT signature & expiry, loads `User.tokenVersion`, and rejects missing/invalid/expired/revoked tokens before accepting connections.
+- **Rooms:**
+  - `user:{userId}` — auto-joined on handshake; receives personal `notification:*` and authorized `project:*` events.
+  - `workspace:{workspaceId}` — joined via `workspace:join` after `WorkspaceMember` verification; receives `presence:update`.
+  - `project:{projectId}` — joined via `project:join` after `WorkspaceMember` + `getAuthorizedProject` verification; receives `task:*`, `comment:*`, and `activity:created`.
+- **Event envelope:** Every server emission uses `{ eventId, occurredAt, workspaceId, projectId?, actorId?, data }`. Client caches the last 200 `eventId`s for deduplication and ignores stale `updatedAt` updates.
+
+| Direction | Event | Room / Target | Responsibility |
+|---|---|---|---|
+| C → S | `workspace:join` / `workspace:leave` | Ack callback | Validated workspace room join/leave; returns `onlineUserIds` |
+| C → S | `project:join` / `project:leave` | Ack callback | Validated authorized project room join/leave |
+| S → C | `presence:update` | `workspace:{id}` | Online/offline status changes across multi-tab sessions |
+| S → C | `task:created` / `task:updated` / `task:deleted` | `project:{id}` | Live Kanban board synchronization |
+| S → C | `comment:created` / `comment:deleted` | `project:{id}` | Live task comment updates |
+| S → C | `activity:created` | `project:{id}` | Live read-only project activity feed updates |
+| S → C | `project:created` / `project:updated` | Authorized `user:{id}` rooms | Live dashboard & board updates (no leakage to unassigned `MEMBER`s) |
+| S → C | `notification:new` / `notification:updated` | `user:{recipientId}` | Real-time unread count & notification updates |
+
+**Single-instance presence limitation:** `server/src/socket/presenceStore.ts` stores active socket IDs in process memory. For horizontal multi-instance scaling in production, add a shared Socket.IO adapter and presence store such as Redis (`@socket.io/redis-adapter`).
+
+---
+
+## Local Development Setup
 
 ### 1. Install dependencies
 ```bash
@@ -80,12 +109,12 @@ Copy-Item server\.env.example server\.env
 Copy-Item client\.env.example client\.env
 ```
 
-Generate a strong `JWT_SECRET`:
+Generate a strong `JWT_SECRET` (minimum 32 characters):
 ```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Configure `server/.env` with your MongoDB Atlas `MONGO_URI` and generated `JWT_SECRET`:
+`server/.env`:
 ```env
 NODE_ENV=development
 PORT=5000
@@ -98,72 +127,106 @@ BCRYPT_SALT_ROUNDS=12
 PASSWORD_RESET_EXPIRES_MINUTES=15
 ```
 
-`client/.env` defaults (`VITE_API_URL=/api`, `VITE_DEV_API_PROXY=http://localhost:5000`) keep `HttpOnly` cookies same-origin during local development.
+`client/.env` (optional overrides; defaults work with Vite's proxy):
+```env
+VITE_API_URL=/api
+VITE_DEV_API_PROXY=http://localhost:5000
+# Optional for separate-domain production deploys:
+# VITE_SOCKET_URL=https://api.yourdomain.com
+```
 
-### 3. Start backend & frontend (two terminals)
+### 3. Vite Socket.IO Proxy (Local Dev)
+`client/vite.config.ts` proxies both `/api` and `/socket.io` (`ws: true`, `changeOrigin: true`) to `VITE_DEV_API_PROXY` (`http://localhost:5000`) so `HttpOnly` auth cookies remain same-origin on `http://localhost:5173`.
+
+### 4. Start backend & frontend (two terminals)
 ```powershell
-# Terminal 1 — Backend API (http://localhost:5000)
+# Terminal 1 — Backend API + Socket.IO (http://localhost:5000)
 npm run dev:server
 
 # Terminal 2 — Frontend App (http://localhost:5173)
 npm run dev:client
 ```
 
+### Production Deployment (Separate Frontend & Backend Domains)
+- Serve both frontend and backend over **HTTPS** with `NODE_ENV=production` so auth cookies use `Secure; HttpOnly; SameSite=None`.
+- Set `CLIENT_URL` on the backend to the exact frontend origin (e.g., `https://app.yourdomain.com`; comma-separate multiple origins — never `*`).
+- Set `VITE_API_URL` (e.g., `https://api.yourdomain.com/api`) and `VITE_SOCKET_URL` (e.g., `https://api.yourdomain.com`) on the frontend before building.
+- Ensure your hosting platform supports WebSocket upgrades (free-tier instances that sleep may briefly drop connections; SyncZone's reconnect logic automatically rejoins rooms and reconciles from REST).
+
 ---
 
-## Testing & Production Builds
+## Testing Commands & Verified Results
 
 ```bash
-npm run test:server
-npm run test:client
-npm run typecheck
-npm run build
+npm --prefix server run typecheck
+npm --prefix server run build
+npm --prefix server run test
+
+npm --prefix client run typecheck
+npm --prefix client run build
+npm --prefix client run test
 ```
 
+Latest verified results (against `mongodb-memory-server` for backend and mocked Socket.IO/REST for frontend):
+- **Backend:** `typecheck` PASS · `build` PASS · **`6` test files, `31/31` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5).
+- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 465.25 kB / 134.15 kB gzip) · **`5` test files, `18/18` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2).
+
 ---
 
-## API Endpoints (Phase 1 & Phase 2)
+## REST API Endpoints (Phases 1–3)
 
 | Method | Endpoint | Auth / Role | Description |
-|--------|----------|-------------|-------------|
-| `GET` | `/api/health` | Public | Server & MongoDB connection health check |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Server & MongoDB health check |
 | `GET` | `/api/plans` | Public | Subscription plan catalog |
-| `POST` | `/api/auth/register` | Public | Register account & set `HttpOnly` JWT cookie |
-| `POST` | `/api/auth/login` | Public | Sign in & set `HttpOnly` JWT cookie |
-| `POST` | `/api/auth/logout` | Public | Clear session cookie |
-| `POST` | `/api/auth/forgot-password` | Public | Generate hashed reset token (console link in dev) |
-| `POST` | `/api/auth/reset-password` | Public | Reset password & revoke prior sessions |
+| `POST` | `/api/auth/register` / `login` / `logout` | Public | Session management (`HttpOnly` JWT cookie) |
+| `POST` | `/api/auth/forgot-password` / `reset-password` | Public | Hashed token reset flow (console link in dev) |
 | `GET` | `/api/auth/me` | Required | Current user + workspace summaries |
-| `PATCH` | `/api/auth/profile` | Required | Update name & job title |
-| `PATCH` | `/api/auth/change-password` | Required | Change password & revoke other sessions |
-| `POST` | `/api/auth/onboarding/complete` | Required | Mark onboarding complete |
-| `DELETE` | `/api/auth/account` | Required | Delete account (password required; cleans solo workspaces & unassigns tasks) |
-| `GET` | `/api/invitations/preview?token=...` | Public | Safe invitation preview metadata |
-| `POST` | `/api/invitations/accept` | Required | Single-use invite acceptance (matching email + quota check) |
-| `GET` | `/api/workspaces` | Required | List user's workspaces |
-| `POST` | `/api/workspaces` | Required | Create workspace (atomic owner quota lock) |
+| `PATCH` | `/api/auth/profile` / `change-password` | Required | Profile & password updates (`tokenVersion` revocation) |
+| `POST` | `/api/auth/onboarding/complete` | Required | Complete onboarding |
+| `DELETE` | `/api/auth/account` | Required | Password-confirmed deletion (cleans solo data, disconnects sockets, preserves shared history) |
+| `GET` | `/api/invitations/preview?token=...` | Public | Safe invitation preview |
+| `POST` | `/api/invitations/accept` | Required | Single-use invite acceptance (matching email + quota lock) |
+| `GET` | `/api/notifications` | Required | Paginated current user's notifications + `unreadCount` |
+| `PATCH` | `/api/notifications/:notificationId/read` | Required | Mark one notification read (recipient-scoped) |
+| `PATCH` | `/api/notifications/read-all` | Required | Mark all notifications read (optional `workspaceId`) |
+| `GET` / `POST` | `/api/workspaces` | Required | List / create workspace (atomic quota lock) |
 | `PATCH` | `/api/workspaces/active` | Required | Switch active workspace |
-| `PATCH` | `/api/workspaces/:workspaceId` | `OWNER`/`ADMIN` | Update workspace name/description |
+| `PATCH` | `/api/workspaces/:workspaceId` | `OWNER`/`ADMIN` | Update workspace details |
 | `GET` | `/api/workspaces/:workspaceId/members` | Member | List workspace members |
 | `PATCH` | `/api/workspaces/:workspaceId/members/:memberId/role` | `OWNER` | Update member role (`ADMIN` \| `MEMBER`) |
-| `DELETE` | `/api/workspaces/:workspaceId/members/:memberId` | `OWNER`/`ADMIN` | Remove member (unassigns tasks & cleans project access) |
-| `GET` | `/api/workspaces/:workspaceId/invitations` | `OWNER`/`ADMIN` | List workspace invitations |
-| `POST` | `/api/workspaces/:workspaceId/invitations` | `OWNER`/`ADMIN` | Create invitation (atomic seat quota lock) |
+| `DELETE` | `/api/workspaces/:workspaceId/members/:memberId` | `OWNER`/`ADMIN` | Remove member (unassigns tasks + evicts sockets) |
+| `GET` / `POST` | `/api/workspaces/:workspaceId/invitations` | `OWNER`/`ADMIN` | List / create invitations (atomic seat quota) |
 | `DELETE` | `/api/workspaces/:workspaceId/invitations/:invitationId` | `OWNER`/`ADMIN` | Revoke pending invitation |
-| `GET` | `/api/workspaces/:workspaceId/projects` | Member | List authorized projects |
-| `POST` | `/api/workspaces/:workspaceId/projects` | `OWNER`/`ADMIN` | Create project (atomic project quota lock) |
-| `GET` | `/api/workspaces/:workspaceId/projects/:projectId` | Authorized | Project details + real task counts |
-| `PATCH` | `/api/workspaces/:workspaceId/projects/:projectId` | `OWNER`/`ADMIN` | Edit project details, members, dates, or status |
-| `PATCH` | `/api/workspaces/:workspaceId/projects/:projectId/archive` | `OWNER`/`ADMIN` | Archive or restore project (re-checks quota on restore) |
-| `GET` | `/api/workspaces/:workspaceId/projects/:projectId/tasks` | Authorized | List/filter project tasks (`status`, `priority`, `assigneeId`, `search`) |
-| `POST` | `/api/workspaces/:workspaceId/projects/:projectId/tasks` | Authorized | Create task (blocked on archived projects) |
-| `GET` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId` | Authorized | Get task details |
-| `PATCH` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId` | Authorized | Update task (RBAC enforced for `MEMBER`) |
-| `DELETE` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId` | Authorized | Delete task (`OWNER`/`ADMIN` or creator) |
+| `GET` / `POST` | `/api/workspaces/:workspaceId/projects` | Member / `OWNER`/`ADMIN` | List authorized / create project |
+| `GET` / `PATCH` | `/api/workspaces/:workspaceId/projects/:projectId` | Authorized / `OWNER`/`ADMIN` | Project details / edit (evicts removed members) |
+| `PATCH` | `/api/workspaces/:workspaceId/projects/:projectId/archive` | `OWNER`/`ADMIN` | Archive or restore project |
+| `GET` / `POST` | `/api/workspaces/:workspaceId/projects/:projectId/tasks` | Authorized | List/filter or create task |
+| `GET` / `PATCH` / `DELETE` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId` | Authorized | Task detail, update, or delete (RBAC enforced) |
+| `GET` / `POST` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId/comments` | Authorized | List or add comments (inline `@email` mentions) |
+| `DELETE` | `/api/workspaces/:workspaceId/projects/:projectId/tasks/:taskId/comments/:commentId` | Authorized | Delete own comment (or any for `OWNER`/`ADMIN`) |
+| `GET` | `/api/workspaces/:workspaceId/projects/:projectId/activity` | Authorized | Read-only paginated project activity feed |
 
 ---
 
-## Important Notes & Known Limitations
-- **Email delivery:** Both password reset emails and workspace invitation emails use `server/src/services/emailService.ts`, which logs links **only in `NODE_ENV=development`** (explicitly labeled as not sending real email). Configure SMTP / Resend before sending real emails in production.
-- **Upcoming phases:** Socket.IO real-time collaboration & notifications arrive in **Phase 3**; Smart Workload Balancer, Blockers, Async Daily Standups, Task Dependencies, Deadline Alerts, and Decision Log in **Phase 4**; Billing/entitlement UI in **Phase 5**; Calendar, Analytics, and deployment hardening in **Phase 6**.
-- **Security:** Never commit `.env` files or Atlas credentials. Run with `NODE_ENV=production` over HTTPS in production so `HttpOnly` cookies use `Secure`.
+## Manual Testing Checklist (Two Accounts & Two Tabs Against MongoDB Atlas)
+
+*(Not claimed as passed automatically — run manually in your browser once `server/.env` points to MongoDB Atlas.)*
+
+1. **Setup:** Start backend (`npm run dev:server`) and frontend (`npm run dev:client`). Confirm `http://localhost:5000/api/health` shows `"database": "connected"`.
+2. **Sign in:** Log in as **OWNER** in a normal browser window and as **MEMBER** (invited via `/app/team` → copy dev invite link → accept in `/invitations/accept`) in an **Incognito** window.
+3. **Presence:** Open `/app/team` in both windows → confirm both users show green **Online** dots. Open a second tab as MEMBER, close one tab → MEMBER stays **Online**; close the second tab → MEMBER flips to **Offline** in OWNER's window.
+4. **Live Kanban board:** Assign MEMBER to a shared project, open `/app/projects/:id` in both windows. As OWNER, create a task, drag it to **In Progress**, edit its title, and delete a task → confirm MEMBER's board updates immediately without refreshing.
+5. **Comments & mentions:** Open a task's **Comments** modal in both windows. As OWNER, post a comment mentioning `@<member-email>` → confirm it appears live in MEMBER's modal with mention pill and triggers a notification badge increment on MEMBER's Bell icon.
+6. **Notifications:** As MEMBER, open the Bell dropdown, verify unread count and message, click **Mark as read** on one item, then **Mark all read** → refresh (`F5`) and confirm read state persisted in Atlas.
+7. **Activity feed:** Toggle **Activity** on the project board → confirm entries appear live in chronological order and clicking **Load more** loads older entries (if >15 exist).
+8. **Unauthorized project isolation:** As OWNER, create a second project **without** assigning MEMBER. Confirm it does **not** appear on MEMBER's `/app` dashboard (even live on creation) and visiting `/app/projects/<privateId>` as MEMBER shows an access-denied error.
+9. **Archive / restore:** On `/app` (both windows open), archive the shared project as OWNER → confirm it moves live from **Active** to **Archived** on MEMBER's dashboard and tasks/comments become read-only. Restore it → confirm live restoration.
+10. **Logout & reconnect:** Stop backend briefly → confirm UI stays intact; restart backend → confirm sockets reconnect and boards reconcile. Sign out as MEMBER → confirm socket disconnects and `/app` redirects to `/login`.
+
+---
+
+## Known Limitations
+- **Email delivery:** Password reset and invitation links use the dev console logger in `server/src/services/emailService.ts`; configure SMTP / Resend before sending real emails in production.
+- **Single-instance presence:** Requires Redis adapter/store before running multiple backend instances.
+- **Upcoming phases:** Smart Workload Balancer, Blocker Detection, Async Daily Standups, Task Dependencies, Deadline Risk Alerts, and Decision Log (Phase 4); Billing & Entitlement UI (Phase 5); Calendar, Analytics, and Deployment configs (Phase 6).

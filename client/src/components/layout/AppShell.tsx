@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  Bell,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { NotificationBell } from '../app/NotificationBell';
 import { BrandMark } from '../ui/BrandMark';
 import { Avatar, Badge } from '../ui/Primitives';
 
@@ -38,12 +38,10 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const wsRef = useRef<HTMLDivElement>(null);
   const mobileWsRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,7 +51,6 @@ export function AppShell() {
         (wsRef.current && wsRef.current.contains(target)) ||
         (mobileWsRef.current && mobileWsRef.current.contains(target));
       if (!insideWs) setWorkspaceMenuOpen(false);
-      if (notifRef.current && !notifRef.current.contains(target)) setNotificationsOpen(false);
       if (userRef.current && !userRef.current.contains(target)) setUserMenuOpen(false);
     }
     document.addEventListener('mousedown', handleOutsideClick);
@@ -209,10 +206,6 @@ export function AppShell() {
             </p>
             <div className="space-y-1 px-2.5 text-xs text-slate-400">
               <p className="flex items-center justify-between py-1">
-                <span>Live Sync & Alerts</span>
-                <span className="text-[10px]">Ph 3</span>
-              </p>
-              <p className="flex items-center justify-between py-1">
                 <span>Workload & Blockers</span>
                 <span className="text-[10px]">Ph 4</span>
               </p>
@@ -230,10 +223,10 @@ export function AppShell() {
         <div className="border-t border-slate-200/80 p-3">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-700">Phase 2 Active</span>
+              <span className="text-[11px] font-semibold text-slate-700">Phase 3 Active</span>
               <Badge variant="emerald">Live</Badge>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">Team, Projects & Kanban</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Live Sync, Comments & Alerts</p>
           </div>
         </div>
       )}
@@ -294,27 +287,8 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Notification Center Popover */}
-            <div className="relative" ref={notifRef}>
-              <button
-                type="button"
-                onClick={() => setNotificationsOpen((v) => !v)}
-                aria-label="Notifications"
-                aria-expanded={notificationsOpen}
-                className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-              >
-                <Bell className="h-4.5 w-4.5" />
-              </button>
-              {notificationsOpen && (
-                <div className="absolute right-0 z-40 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-elevated">
-                  <h3 className="text-sm font-semibold text-slate-900">Notifications</h3>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                    No notifications yet. Real-time task assignments, mentions, and blocker alerts
-                    will appear here starting in Phase 3.
-                  </p>
-                </div>
-              )}
-            </div>
+            {/* Notification Center */}
+            <NotificationBell />
 
             {/* User Profile Menu */}
             <div className="relative" ref={userRef}>

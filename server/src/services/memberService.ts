@@ -8,6 +8,7 @@ import { Task } from '../models/Task';
 import { User } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember, type WorkspaceRole } from '../models/WorkspaceMember';
+import { evictUserFromWorkspace } from '../socket/emitter';
 import { AppError } from '../utils/AppError';
 import { withWorkspaceQuotaLock } from '../utils/quotaLock';
 import { generateSecureToken, hashToken } from '../utils/tokens';
@@ -167,6 +168,9 @@ export async function removeWorkspaceMember(
       { $set: { activeWorkspaceId: null } }
     ),
   ]);
+
+  // Immediately revoke active socket room access and update presence.
+  await evictUserFromWorkspace(workspaceId, targetUserId.toString());
 }
 
 export async function listWorkspaceInvitations(workspaceId: string): Promise<InvitationDTO[]> {

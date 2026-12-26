@@ -19,6 +19,7 @@ import { Input, Select, Textarea } from '../../components/ui/Input';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { Badge, Card, EmptyState, Skeleton } from '../../components/ui/Primitives';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { useToast } from '../../context/ToastContext';
 import { ApiError } from '../../services/api';
 import { workspaceApi } from '../../services/endpoints';
@@ -37,6 +38,7 @@ function toDateInputValue(iso: string | null): string {
 
 export function DashboardPage() {
   const { user, activeWorkspace, refreshSession } = useAuth();
+  const { subscribe, reconnectCount } = useSocket();
   const { searchQuery } = useOutletContext<AppShellOutletContext>();
   const { success, error: showError } = useToast();
 
@@ -63,16 +65,18 @@ export function DashboardPage() {
   const [togglingArchive, setTogglingArchive] = useState(false);
 
   const workspaceId = activeWorkspace?.id;
-  const canManageProjects = activeWorkspace?.role === 'OWNER' || activeWorkspace?.role === 'ADMIN';
+  const workspaceRole = activeWorkspace?.role;
+  const currentUserId = user?.id;
+  const canManageProjects = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (showSpinner = true) => {
     if (!workspaceId) {
       setProjects([]);
       setMembers([]);
       setIsLoading(false);
       return;
     }
-    setIsLoading(true);
+    if (showSpinner) setIsLoading(true);
     setLoadError(null);
     try {
       const [projRes, memRes] = await Promise.all([
@@ -86,13 +90,75 @@ export function DashboardPage() {
         err instanceof ApiError ? err.message : 'Unable to load workspace projects right now.'
       );
     } finally {
-      setIsLoading(false);
+      if (showSpinner) setIsLoading(false);
     }
   }, [workspaceId]);
 
   useEffect(() => {
-    fetchData();
+    fetchData(true);
   }, [fetchData]);
+
+  // Reconcile projects and members quietly after socket reconnect.
+  useEffect(() => {
+    if (workspaceId && reconnectCount > 0) {
+      fetchData(false);
+    }
+  }, [workspaceId, reconnectCount, fetchData]);
+
+  // Live project:created & project:updated events (authorized user rooms only on backend).
+  useEffect(() => {
+    if (!workspaceId) return;
+
+    const unsubCreated = subscribe<{ project?: Project }>('project:created', (envelope) => {
+      if (envelope.workspaceId !== workspaceId) return;
+      const incoming = envelope.data?.project;
+      if (!incoming || typeof incoming.id !== 'string') return;
+      if (
+        workspaceRole === 'MEMBER' &&
+        currentUserId &&
+        !incoming.memberIds.includes(currentUserId)
+      ) {
+        return;
+      }
+      setProjects((prev) => {
+        if (prev.some((p) => p.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+    });
+
+    const unsubUpdated = subscribe<{ project?: Project }>('project:updated', (envelope) => {
+      if (envelope.workspaceId !== workspaceId) return;
+      const incoming = envelope.data?.project;
+      if (!incoming || typeof incoming.id !== 'string') return;
+
+      const memberHasAccess =
+        workspaceRole !== 'MEMBER' ||
+        !currentUserId ||
+        incoming.memberIds.includes(currentUserId);
+
+      setProjects((prev) => {
+        if (!memberHasAccess) {
+          return prev.filter((p) => p.id !== incoming.id);
+        }
+        const existingIndex = prev.findIndex((p) => p.id === incoming.id);
+        if (existingIndex === -1) {
+          return [incoming, ...prev];
+        }
+        const existing = prev[existingIndex];
+        if (new Date(incoming.updatedAt).getTime() < new Date(existing.updatedAt).getTime()) {
+          return prev;
+        }
+        const next = [...prev];
+        next[existingIndex] = incoming;
+        return next;
+      });
+    });
+
+    return () => {
+      unsubCreated();
+      unsubUpdated();
+    };
+  }, [workspaceId, workspaceRole, currentUserId, subscribe]);
 
   const activeProjectsCount = useMemo(
     () => projects.filter((p) => p.status === 'ACTIVE').length,
@@ -170,7 +236,10 @@ export function DashboardPage() {
           endDate: endDate || null,
           memberIds: selectedMemberIds,
         });
-        setProjects((prev) => [res.data.project, ...prev]);
+        setProjects((prev) => {
+          if (prev.some((p) => p.id === res.data.project.id)) return prev;
+          return [res.data.project, ...prev];
+        });
         setStatusFilter('ACTIVE');
         await refreshSession();
         success('Project created', `${res.data.project.name} is saved to ${activeWorkspace.name}.`);
@@ -247,7 +316,7 @@ export function DashboardPage() {
             <FolderKanban className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900">
-            {activeWorkspace?.activeProjectCount ?? activeProjectsCount}
+            {isLoading ? (activeWorkspace?.activeProjectCount ?? 0) : activeProjectsCount}
             <span className="ml-1 text-sm font-normal text-slate-400">
               / {activeWorkspace?.limits.maxActiveProjects ?? 3}
             </span>

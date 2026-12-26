@@ -1,10 +1,13 @@
 import { Router } from 'express';
+import * as activityController from '../controllers/activityController';
+import * as commentController from '../controllers/commentController';
 import * as memberController from '../controllers/memberController';
 import * as taskController from '../controllers/taskController';
 import * as workspaceController from '../controllers/workspaceController';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceMember } from '../middleware/requireWorkspaceMember';
-import { validateBody } from '../middleware/validateRequest';
+import { validateBody, validateQuery } from '../middleware/validateRequest';
+import { activityQuerySchema, createCommentSchema } from '../validators/collabValidators';
 import { createTaskSchema, updateTaskSchema } from '../validators/taskValidators';
 import {
   archiveProjectSchema,
@@ -117,6 +120,32 @@ router.delete(
   '/:workspaceId/projects/:projectId/tasks/:taskId',
   requireWorkspaceMember(),
   taskController.deleteTask
+);
+
+// Task comments (scoped strictly to workspace + authorized project + task)
+router.get(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/comments',
+  requireWorkspaceMember(),
+  commentController.getComments
+);
+router.post(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/comments',
+  requireWorkspaceMember(),
+  validateBody(createCommentSchema),
+  commentController.addComment
+);
+router.delete(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/comments/:commentId',
+  requireWorkspaceMember(),
+  commentController.removeComment
+);
+
+// Project activity feed (read-only / immutable via API)
+router.get(
+  '/:workspaceId/projects/:projectId/activity',
+  requireWorkspaceMember(),
+  validateQuery(activityQuerySchema),
+  activityController.getProjectActivity
 );
 
 export default router;
