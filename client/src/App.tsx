@@ -10,6 +10,7 @@ import { DashboardPage } from './pages/app/DashboardPage';
 import { ProjectBoardPage } from './pages/app/ProjectBoardPage';
 import { SettingsPage } from './pages/app/SettingsPage';
 import { TeamPage } from './pages/app/TeamPage';
+import { WorkloadPage } from './pages/app/WorkloadPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
@@ -47,6 +48,7 @@ export function App() {
             <Route element={<ProtectedRoute requireWorkspace={true} />}>
               <Route path="/app" element={<AppShell />}>
                 <Route index element={<DashboardPage />} />
+                <Route path="workload" element={<WorkloadPage />} />
                 <Route path="blockers" element={<BlockersPage />} />
                 <Route path="team" element={<TeamPage />} />
                 <Route path="projects/:projectId" element={<ProjectBoardPage />} />

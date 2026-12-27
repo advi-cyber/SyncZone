@@ -5,6 +5,7 @@ import * as commentController from '../controllers/commentController';
 import * as dependencyController from '../controllers/dependencyController';
 import * as memberController from '../controllers/memberController';
 import * as taskController from '../controllers/taskController';
+import * as workloadController from '../controllers/workloadController';
 import * as workspaceController from '../controllers/workspaceController';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceMember } from '../middleware/requireWorkspaceMember';
@@ -19,6 +20,7 @@ import {
 import { activityQuerySchema, createCommentSchema } from '../validators/collabValidators';
 import { addDependencySchema } from '../validators/dependencyValidators';
 import { createTaskSchema, updateTaskSchema } from '../validators/taskValidators';
+import { reassignTaskSchema, workloadQuerySchema } from '../validators/workloadValidators';
 import {
   archiveProjectSchema,
   createInvitationSchema,
@@ -203,6 +205,20 @@ router.patch(
   requireWorkspaceMember(),
   validateBody(resolveBlockerSchema),
   blockerController.resolveTaskBlocker
+);
+
+// Smart Workload Balancer (rule-based, permission-scoped, explicit confirmation)
+router.get(
+  '/:workspaceId/workload',
+  requireWorkspaceMember(),
+  validateQuery(workloadQuerySchema),
+  workloadController.getWorkload
+);
+router.post(
+  '/:workspaceId/workload/reassign',
+  requireWorkspaceMember(),
+  validateBody(reassignTaskSchema),
+  workloadController.reassignTask
 );
 
 // Project activity feed (read-only / immutable via API)

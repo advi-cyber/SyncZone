@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Scale,
   Search,
   Settings,
   ShieldAlert,
@@ -26,6 +27,7 @@ export interface AppShellOutletContext {
 
 const NAV_ITEMS = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/app/workload', label: 'Workload', icon: Scale, end: false },
   { to: '/app/blockers', label: 'Blockers', icon: ShieldAlert, end: false },
   { to: '/app/team', label: 'Team', icon: Users, end: false },
   { to: '/app/settings', label: 'Settings', icon: Settings, end: false },
@@ -208,7 +210,7 @@ export function AppShell() {
             </p>
             <div className="space-y-1 px-2.5 text-xs text-slate-400">
               <p className="flex items-center justify-between py-1">
-                <span>Workload & Standups</span>
+                <span>Standups & Decisions</span>
                 <span className="text-[10px]">Ph 4</span>
               </p>
               <p className="flex items-center justify-between py-1">
@@ -225,10 +227,10 @@ export function AppShell() {
         <div className="border-t border-slate-200/80 p-3">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-700">Phase 4 M2 Active</span>
+              <span className="text-[11px] font-semibold text-slate-700">Phase 4 M3 Active</span>
               <Badge variant="emerald">Live</Badge>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">Dependencies & Blocker Detection</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Dependencies, Blockers & Workload</p>
           </div>
         </div>
       )}

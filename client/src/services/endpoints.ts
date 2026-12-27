@@ -21,6 +21,7 @@ import type {
   WorkspaceInvitation,
   WorkspaceMember,
   WorkspaceSummary,
+  WorkloadOverview,
 } from '../types';
 import { apiRequest } from './api';
 
@@ -385,6 +386,28 @@ export const blockerApi = {
       `/workspaces/${workspaceId}/projects/${projectId}/blockers/${blockerId}/resolve`,
       { method: 'PATCH', body: input }
     );
+  },
+};
+
+export const workloadApi = {
+  getOverview(workspaceId: string, projectId?: string) {
+    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return apiRequest<WorkloadOverview>(`/workspaces/${workspaceId}/workload${qs}`);
+  },
+  reassign(
+    workspaceId: string,
+    input: {
+      projectId: string;
+      taskId: string;
+      fromAssigneeId: string | null;
+      toAssigneeId: string;
+      expectedUpdatedAt: string;
+    }
+  ) {
+    return apiRequest<{ task: Task }>(`/workspaces/${workspaceId}/workload/reassign`, {
+      method: 'POST',
+      body: input,
+    });
   },
 };
 

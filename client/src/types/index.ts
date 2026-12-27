@@ -213,6 +213,110 @@ export interface WorkspaceBlockersResponse {
   };
 }
 
+export type WorkloadLevel = 'OVERLOADED' | 'BALANCED' | 'UNDERUTILIZED';
+
+export interface WorkloadFormula {
+  priorityWeights: Record<TaskPriority, number>;
+  statusBonuses: Record<TaskStatus, number>;
+  overdueBonus: number;
+  dueSoonBonus: number;
+  dueSoonWindowDays: number;
+  openBlockerBonus: number;
+  overloadedAbsoluteThreshold: number;
+  overloadedDeltaAboveAverage: number;
+  overloadedMinWithDelta: number;
+  underutilizedDeltaBelowAverage: number;
+  underutilizedAbsoluteMax: number;
+  timezoneNote: string;
+}
+
+export interface TaskScoreBreakdown {
+  base: number;
+  statusBonus: number;
+  dueBonus: number;
+  blockerBonus: number;
+  total: number;
+  isOverdue: boolean;
+  isDueSoon: boolean;
+  openBlockerCount: number;
+}
+
+export interface WorkloadTaskSummary {
+  id: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  score: number;
+  scoreBreakdown: TaskScoreBreakdown;
+  incompletePrerequisiteCount: number;
+  updatedAt: string;
+}
+
+export interface MemberWorkload {
+  userId: string;
+  name: string;
+  jobTitle: string;
+  avatarColor: string;
+  role: WorkspaceRole;
+  activeScore: number;
+  level: WorkloadLevel;
+  reasons: string[];
+  activeTaskCount: number;
+  inProgressCount: number;
+  completedCount: number;
+  overdueCount: number;
+  dueSoonCount: number;
+  blockedTaskCount: number;
+  highPriorityCount: number;
+  activeTasks: WorkloadTaskSummary[];
+}
+
+export interface WorkloadRecommendation {
+  id: string;
+  task: WorkloadTaskSummary;
+  fromMember: {
+    id: string;
+    name: string;
+    avatarColor: string;
+    activeScore: number;
+    projectedScore: number;
+  };
+  toMember: {
+    id: string;
+    name: string;
+    avatarColor: string;
+    activeScore: number;
+    projectedScore: number;
+  };
+  scoreTransferred: number;
+  reasons: string[];
+}
+
+export interface WorkloadOverview {
+  scope: {
+    type: 'WORKSPACE' | 'PROJECT';
+    projectId: string | null;
+    projectName: string | null;
+  };
+  formula: WorkloadFormula;
+  summary: {
+    memberCount: number;
+    totalActiveTasks: number;
+    unassignedActiveTasks: number;
+    totalActiveScore: number;
+    teamAverageScore: number;
+    overloadedCount: number;
+    balancedCount: number;
+    underutilizedCount: number;
+  };
+  members: MemberWorkload[];
+  recommendations: WorkloadRecommendation[];
+  generatedAt: string;
+}
+
 export type ActivityAction =
   | 'PROJECT_CREATED'
   | 'PROJECT_UPDATED'
