@@ -1,0 +1,41 @@
+# Render Blueprint for SyncZone (DO NOT store real secrets here).
+# Real Razorpay payments remain disabled until merchant onboarding is completed.
+services:
+  - type: web
+    name: synczone-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: COOKIE_NAME
+        value: synczone_token
+      - key: CLIENT_URL
+        sync: false
+      - key: BCRYPT_SALT_ROUNDS
+        value: 12
+      - key: PASSWORD_RESET_EXPIRES_MINUTES
+        value: 15
+      # Keep real Razorpay payments and demo billing disabled in production by default.
+      - key: BILLING_DEMO_MODE
+        value: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false

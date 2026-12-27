@@ -11,9 +11,9 @@ It focuses on three problems small teams hit every day:
 
 ---
 
-## Current Status: Phase 5 Complete (Billing, Subscriptions, Entitlements & Razorpay Boundary)
+## Current Status: Phase 6 Complete (Production Readiness & Deployment Configs)
 
-See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and remaining roadmap.
+See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and deployment status. *(Live deployment and real Razorpay payments remain intentionally paused pending operator approval and merchant credentials.)*
 
 ### Implemented Through Phase 3
 - **Phase 1 — Foundation:** Express + TypeScript + MongoDB Atlas API, Zod validation, Helmet, restricted CORS, rate limiting, `HttpOnly` JWT cookies with `tokenVersion` revocation, register/login/logout, profile & password management, forgot/reset password (dev console email abstraction), password-confirmed account deletion, marketing landing page, onboarding wizard, and responsive `AppShell`.
@@ -185,11 +185,33 @@ npm run dev:server
 npm run dev:client
 ```
 
-### Production Deployment (Separate Frontend & Backend Domains)
-- Serve both frontend and backend over **HTTPS** with `NODE_ENV=production` so auth cookies use `Secure; HttpOnly; SameSite=None`.
-- Set `CLIENT_URL` on the backend to the exact frontend origin (e.g., `https://app.yourdomain.com`; comma-separate multiple origins — never `*`).
-- Set `VITE_API_URL` (e.g., `https://api.yourdomain.com/api`) and `VITE_SOCKET_URL` (e.g., `https://api.yourdomain.com`) on the frontend before building.
-- Ensure your hosting platform supports WebSocket upgrades (free-tier instances that sleep may briefly drop connections; SyncZone's reconnect logic automatically rejoins rooms and reconciles from REST).
+### Production Deployment Runbook (Backend + Frontend + MongoDB Atlas)
+
+> **Important:** Do **not** deploy real Razorpay payments yet (`BILLING_DEMO_MODE=false`, leave `RAZORPAY_*` empty until merchant onboarding is complete).
+
+1. **MongoDB Atlas (replica set required for Phase 4 M1/M2/M3 transactions):**
+   - Create an Atlas cluster (M0+ is a replica set), configure a least-privilege DB user, and restrict IP network access.
+   - Build missing indexes **non-destructively** using `createIndexes()` (never `syncIndexes()` in production — it can drop existing indexes):
+     ```bash
+     npm --prefix server run build
+     npm --prefix server run db:ensure-indexes
+     ```
+2. **Backend API + Socket.IO (`server/Dockerfile` or `render.yaml`):**
+   - Serve over **HTTPS** with `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=10000` (or platform-assigned port).
+   - Set strong `JWT_SECRET` (startup rejects placeholder/low-entropy secrets), `MONGO_URI`, exact HTTPS `CLIENT_URL` (no trailing slashes, no `*`, no `localhost`), and `BILLING_DEMO_MODE=false`.
+   - `server.ts` runs `validateProductionStartupConfig()`, registers `unhandledRejection`/`uncaughtException` handlers, emits minimal structured HTTP request logs (never logging cookies, headers, tokens, or bodies), and supports graceful `SIGINT`/`SIGTERM` shutdown.
+   - Health check endpoint: `GET /api/health` (`200 ok` when MongoDB is connected, `503 degraded` otherwise).
+3. **Frontend Static App (`client/vercel.json` / `client/public/_redirects`):**
+   - Set `VITE_API_URL` (e.g., `https://api.yourdomain.com/api`) and `VITE_SOCKET_URL` (e.g., `https://api.yourdomain.com`) before building (`npm --prefix client run build`).
+   - Prefer **same-site subdomains** (e.g., `app.yourdomain.com` + `api.yourdomain.com`) so `HttpOnly; Secure; SameSite=None` auth cookies work reliably across modern browsers.
+   - `vercel.json` and `public/_redirects` handle SPA refreshes for nested React Router paths (`/app/billing`, `/app/projects/:id`, `/reset-password`, `/invitations/accept`).
+4. **CI Quality Gate (`.github/workflows/ci.yml`):**
+   - Runs backend and frontend `typecheck`, `build`, and `test` on pushes to `main` and pull requests.
+5. **Post-Deploy Smoke Check:**
+   - Verify `GET /api/health` → `200`, register/login/logout cookie persistence, live Kanban Socket.IO updates across two tabs, billing page read-only/entitlement enforcement, and confirm `BILLING_DEMO_MODE` is off.
+6. **Scaling & Backups:**
+   - Enable automated MongoDB Atlas snapshots/backups.
+   - Before running multiple backend replicas, add Redis for both Socket.IO (`@socket.io/redis-adapter` + shared presence store) and `express-rate-limit`.
 
 ---
 
@@ -206,8 +228,8 @@ npm --prefix client run test
 ```
 
 Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` for backend and mocked Socket.IO/REST for frontend):
-- **Backend:** `typecheck` PASS · `build` PASS · **`12` test files, `66/66` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3, `m5`: 3, `billing`: 9).
-- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 574.84 kB / 156.27 kB gzip) · **`11` test files, `35/35` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2, `phase4-m5`: 2, `phase5`: 2).
+- **Backend:** `typecheck` PASS · `build` PASS · **`13` test files, `73/73` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3, `m5`: 3, `billing`: 9, `production`: 7).
+- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 386.34 kB / 117.61 kB gzip, route-split, zero chunk warnings) · **`12` test files, `36/36` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2, `phase4-m5`: 2, `phase5`: 2, `phase6`: 1).
 
 ---
 
@@ -290,5 +312,5 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 - **Email delivery:** Password reset and invitation links use the dev console logger in `server/src/services/emailService.ts`; configure SMTP / Resend before sending real emails in production.
 - **Single-instance presence:** Requires Redis adapter/store before running multiple backend instances.
 - **Upcoming phases:** Calendar, Analytics (`recharts`), code-splitting, and Deployment configs (Phase 6).
-- **Live Razorpay payments:** Not activated in dev (requires merchant account credentials & webhook secret); demo mode is clearly labelled and automatically blocked in production (and whenever `rzp_live_` keys are present).
+- **Live Razorpay payments:** Not activated (requires merchant account credentials & webhook secret); demo mode is clearly labelled, disabled in production by default, and unconditionally blocked whenever `rzp_live_` keys are present.
 - **Recurring Razorpay subscriptions disabled:** All recurring webhook events (`subscription.charged`, `subscription.cancelled`, `subscription.halted`, `subscription.completed`) strictly require a matching stored `providerSubscriptionId` (`400 SUBSCRIPTION_MISMATCH`). Until a genuine Razorpay Subscriptions creation flow stores `providerSubscriptionId`, recurring billing remains disabled and only order-based checkout is supported.

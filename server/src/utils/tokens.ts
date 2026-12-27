@@ -28,6 +28,7 @@ function parseDurationToMs(duration: string): number {
 export function signAuthToken(payload: AuthTokenPayload): string {
   const env = getEnv();
   const options: SignOptions = {
+    algorithm: 'HS256',
     expiresIn: env.JWT_EXPIRES_IN as SignOptions['expiresIn'],
   };
   return jwt.sign(payload, env.JWT_SECRET, options);
@@ -35,7 +36,7 @@ export function signAuthToken(payload: AuthTokenPayload): string {
 
 export function verifyAuthToken(token: string): AuthTokenPayload {
   const env = getEnv();
-  const decoded = jwt.verify(token, env.JWT_SECRET);
+  const decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
   if (typeof decoded === 'string' || !decoded.sub || typeof decoded.tokenVersion !== 'number') {
     throw new Error('Malformed authentication token');
   }

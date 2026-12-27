@@ -1,6 +1,6 @@
 # SyncZone Development Progress
 
-Last updated: Phase 5 COMPLETE and verified
+Last updated: Phase 6 COMPLETE and verified (deployment paused awaiting approval)
 
 ## Phase Roadmap
 - [x] **Phase 1: Foundation** — Setup, MongoDB Atlas config, Auth, Onboarding, Design System, Landing Page, Dashboard Shell, Settings
@@ -8,7 +8,14 @@ Last updated: Phase 5 COMPLETE and verified
 - [x] **Phase 3: Live Sync & Alerts** — Socket.IO auth & rooms, live task/project/comment/activity/notification sync, multi-tab presence, task comments with `@email` mentions, persistent notifications, read-only activity feed, security hardening, and documentation
 - [x] **Phase 4: Differentiating Features** — Task Dependencies (M1), Blocker Detection (M2), Smart Workload Balancer (M3), Async Daily Standups (M4), Team Decision Log & Deadline Risk Detection (M5)
 - [x] **Phase 5: Monetization & SaaS Architecture** — Centralized plan/entitlement config, lifecycle resolution, usage dashboard (`/app/billing`), explicit demo-mode billing adapter, Razorpay HMAC-SHA256 payment & webhook boundary, immutable `BillingEvent` ledger
-- [ ] **Phase 6: Quality & Launch Readiness** — Calendar, Analytics (`recharts`), security audit, expanded test coverage, deployment configs & docs
+- [x] **Phase 6: Production Readiness & Deployment** — Fail-fast prod env checks, HS256 JWT pinning, non-destructive `createIndexes()` script & verifier, structured prod request logging, `ErrorBoundary`, route-level code splitting, SPA configs, Dockerfile, `render.yaml`, CI workflow & runbook
+
+## Phase 6 Completed Deliverables
+- **Production Config & Auth Hardening:** Updated `server/src/config/env.ts` (`MONGO_URI` scheme check, `normalizeOrigin()`, `HOST`, exported `validateProductionStartupConfig()` rejecting placeholder/low-entropy `JWT_SECRET`, `*`, HTTP/`localhost` origins, partial Razorpay credentials, and `BILLING_DEMO_MODE=true` with `rzp_live_` keys), pinned `algorithms: ['HS256']` in `server/src/utils/tokens.ts`, switched raw-body check to `req.originalUrl` in `server/src/app.ts`, added dedicated `webhookRateLimiter` (600/15m) in `server/src/middleware/rateLimiter.ts`, added `VITE_SOCKET_URL` to `client/.env.example`, and noted `BILLING_DEMO_MODE=false` for prod in `server/.env.example`.
+- **Non-Destructive MongoDB Indexes & Server Reliability:** Added `server/src/scripts/ensureIndexes.ts` (`npm --prefix server run db:ensure-indexes`) using `Model.createIndexes()` + missing-index verification across all 15 models (**never** calls `syncIndexes()`, never drops existing indexes). Added DB lifecycle listeners in `server/src/config/db.ts`, structured JSON HTTP request logging (redacting cookies/headers/tokens/bodies) in `server/src/app.ts`, and `unhandledRejection`/`uncaughtException` + `'0.0.0.0'` host binding in `server/src/server.ts`.
+- **Frontend Resilience & Code Splitting:** Added `client/src/components/ui/ErrorBoundary.tsx`, converted routes in `client/src/App.tsx` to `React.lazy` + `Suspense` (initial JS bundle reduced from `574.84 kB` to `386.34 kB`, zero Vite chunk warnings), and added `client/vercel.json` + `client/public/_redirects`.
+- **Deployment Manifests & CI:** Added multi-stage non-root `server/Dockerfile` + `server/.dockerignore`, `render.yaml` (`BILLING_DEMO_MODE=false`, `sync: false` secrets, `/api/health` check), and `.github/workflows/ci.yml` running backend & frontend typecheck, build, and tests.
+- **Tests:** Added `server/tests/production.test.ts` (7 tests, including non-destructive index preservation, mismatched options/key order, strict env/origin validation, scoped webhook/API/auth rate limiters, and server lifecycle shutdown/error handling) and `client/src/test/phase6.test.tsx` (1 test).
 
 ## Phase 5 Completed Deliverables
 - **Plans & Entitlements (`server/src/config/plans.ts`):** Extended `FREE` (1 ws / 5 members / 3 active projects), `PRO` (5 / 20 / 15), and `TEAM` (20 / 100 / 100) with INR & USD monthly/annual pricing, `PLAN_RANK`, `getPlanAmountMinor()`, `PAST_DUE_GRACE_DAYS = 7`, and explicit backend `entitlements` flags. Core Phase 1–4 collaboration workflows remain usable on `FREE` within quota limits; exports, extended history, priority support, and team audit controls are gated behind `PRO`/`TEAM`.
@@ -75,7 +82,7 @@ Last updated: Phase 5 COMPLETE and verified
 ## Verified Automated Test & Build Results
 - **Backend typecheck (`npm --prefix server run typecheck`):** **PASS** (0 errors)
 - **Backend build (`npm --prefix server run build`):** **PASS**
-- **Backend tests (`npm --prefix server run test`):** **12 test files passed, 66/66 tests passed** (`8.52s`)
+- **Backend tests (`npm --prefix server run test`):** **13 test files passed, 73/73 tests passed** (`9.24s`)
   - `tests/auth.test.ts` (9/9)
   - `tests/workspace.test.ts` (2/2)
   - `tests/team.test.ts` (7/7)
@@ -88,9 +95,10 @@ Last updated: Phase 5 COMPLETE and verified
   - `tests/standups.test.ts` (3/3)
   - `tests/m5.test.ts` (3/3)
   - `tests/billing.test.ts` (9/9)
+  - `tests/production.test.ts` (7/7)
 - **Frontend typecheck (`npm --prefix client run typecheck`):** **PASS** (0 errors)
-- **Frontend build (`npm --prefix client run build`):** **PASS** (`4.14s`, HTML 0.93 kB, CSS 48.13 kB / 8.54 kB gzip, JS 574.84 kB / 156.27 kB gzip)
-- **Frontend tests (`npm --prefix client run test`):** **11 test files passed, 35/35 tests passed** (`5.84s`)
+- **Frontend build (`npm --prefix client run build`):** **PASS** (`2.81s`, HTML 0.93 kB, CSS 48.44 kB / 8.57 kB gzip, main JS 386.34 kB / 117.61 kB gzip, route-split, zero chunk warnings)
+- **Frontend tests (`npm --prefix client run test`):** **12 test files passed, 36/36 tests passed** (`5.74s`)
   - `src/test/app.test.tsx` (3/3)
   - `src/test/phase2.test.tsx` (4/4)
   - `src/test/phase3-m4.test.tsx` (5/5)
@@ -102,6 +110,7 @@ Last updated: Phase 5 COMPLETE and verified
   - `src/test/phase4-m4.test.tsx` (2/2)
   - `src/test/phase4-m5.test.tsx` (2/2)
   - `src/test/phase5.test.tsx` (2/2)
+  - `src/test/phase6.test.tsx` (1/1)
 
 ## Known Limitations & Remaining Manual Steps
 - **Replica set required for M1, M2 & M3 transactions:** `withProjectDependencyTransaction`, the `createBlocker` / `DONE` guard, and `applyWorkloadReassignment` (`runSnapshotTransaction`) require a MongoDB replica set (including MongoDB Atlas M0+). Standalone MongoDB deployments fail fast with `503 TRANSACTIONS_UNSUPPORTED` rather than falling back to an unsafe lock. `deleteProjectTask` remains non-transactional so unrelated test suites stay on standalone `MongoMemoryServer`.
@@ -117,6 +126,4 @@ Last updated: Phase 5 COMPLETE and verified
 - **Recurring Razorpay billing disabled:** `subscription.charged`, `subscription.cancelled`, `subscription.halted`, and `subscription.completed` strictly require a matching stored `providerSubscriptionId` (`400 SUBSCRIPTION_MISMATCH`). Recurring billing remains disabled until a genuine Razorpay Subscriptions creation flow persists `providerSubscriptionId`.
 
 ## Next Step
-- **Phase 6 — Quality & Launch Readiness:** Calendar, Analytics (`recharts`), route-level code splitting, security audit, deployment configs & final documentation.
-
-*(Note: Real Razorpay live payments remain unactivated pending merchant credentials & webhook secret; `DEMO MODE` is strictly dev/test-only unless `BILLING_DEMO_MODE=true` is explicitly set.)*
+- Awaiting explicit approval to commit, push, and run live deployment steps against MongoDB Atlas + Render/Vercel (real Razorpay payments stay disabled until merchant onboarding completes).

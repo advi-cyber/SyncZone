@@ -38,6 +38,27 @@ export function createApp() {
     })
   );
 
+  // Minimal structured request logging in production (never logs headers, cookies, tokens, or bodies)
+  if (process.env.NODE_ENV === 'production') {
+    app.use((req, res, next) => {
+      const start = Date.now();
+      res.on('finish', () => {
+        console.info(
+          JSON.stringify({
+            level: 'info',
+            type: 'http_request',
+            method: req.method,
+            path: req.path,
+            status: res.statusCode,
+            durationMs: Date.now() - start,
+            timestamp: new Date().toISOString(),
+          })
+        );
+      });
+      next();
+    });
+  }
+
   // Safe body parsing with explicit size limit.
   // Capture rawBody ONLY for payment webhook routes so HMAC signature verification
   // checks the exact bytes sent by Razorpay without retaining buffers on normal requests.
@@ -45,7 +66,8 @@ export function createApp() {
     express.json({
       limit: '1mb',
       verify(req, _res, buf) {
-        if (req.url && req.url.startsWith('/api/billing/webhooks/')) {
+        const rawUrl = (req as express.Request).originalUrl || req.url || '';
+        if (rawUrl.startsWith('/api/billing/webhooks/')) {
           (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
         }
       },
@@ -54,7 +76,7 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
 
-  // Baseline rate limiter across API routes
+  // Baseline rate limiter across API routes (webhooks have their own dedicated limiter)
   app.use('/api', apiRateLimiter);
 
   // Phase 1-5 REST routes

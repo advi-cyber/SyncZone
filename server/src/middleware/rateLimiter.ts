@@ -5,7 +5,8 @@ export const apiRateLimiter = rateLimit({
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === 'test',
+  skip: (req) =>
+    process.env.NODE_ENV === 'test' || req.originalUrl.startsWith('/api/billing/webhooks/'),
   message: {
     success: false,
     error: {
@@ -26,6 +27,21 @@ export const authRateLimiter = rateLimit({
     error: {
       code: 'AUTH_RATE_LIMITED',
       message: 'Too many authentication attempts. Please wait a few minutes and try again.',
+    },
+  },
+});
+
+export const webhookRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: {
+    success: false,
+    error: {
+      code: 'WEBHOOK_RATE_LIMITED',
+      message: 'Too many webhook requests.',
     },
   },
 });
