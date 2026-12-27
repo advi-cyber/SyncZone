@@ -35,8 +35,10 @@ const DELETED_ACTOR = {
 };
 
 const TYPE_PRIORITY: Record<NotificationType, number> = {
-  MENTION: 5,
+  MENTION: 6,
+  BLOCKER_REPORTED: 5,
   TASK_ASSIGNED: 4,
+  BLOCKER_RESOLVED: 3,
   COMMENT_ADDED: 3,
   TASK_UPDATED: 2,
   PROJECT_UPDATED: 1,

@@ -5,7 +5,9 @@ export type NotificationType =
   | 'TASK_UPDATED'
   | 'COMMENT_ADDED'
   | 'MENTION'
-  | 'PROJECT_UPDATED';
+  | 'PROJECT_UPDATED'
+  | 'BLOCKER_REPORTED'
+  | 'BLOCKER_RESOLVED';
 
 export interface INotification extends Document {
   _id: mongoose.Types.ObjectId;
@@ -45,7 +47,15 @@ const notificationSchema = new Schema<INotification>(
     },
     type: {
       type: String,
-      enum: ['TASK_ASSIGNED', 'TASK_UPDATED', 'COMMENT_ADDED', 'MENTION', 'PROJECT_UPDATED'],
+      enum: [
+        'TASK_ASSIGNED',
+        'TASK_UPDATED',
+        'COMMENT_ADDED',
+        'MENTION',
+        'PROJECT_UPDATED',
+        'BLOCKER_REPORTED',
+        'BLOCKER_RESOLVED',
+      ],
       required: true,
     },
     title: {

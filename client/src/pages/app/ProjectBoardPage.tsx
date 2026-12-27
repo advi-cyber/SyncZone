@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { ProjectActivityPanel } from '../../components/app/ProjectActivityPanel';
@@ -79,6 +80,7 @@ export function ProjectBoardPage() {
   // Filters
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
+  const [blockedOnly, setBlockedOnly] = useState(false);
 
   // Drag state (native HTML5 Drag and Drop)
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -104,6 +106,9 @@ export function ProjectBoardPage() {
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [togglingArchive, setTogglingArchive] = useState(false);
 
+  // Track latest applied blocker event timestamp per task to ignore out-of-order updates.
+  const blockerEventTsRef = useRef<Map<string, number>>(new Map());
+
   const workspaceId = activeWorkspace?.id;
   const workspaceRole = activeWorkspace?.role;
   const canManageProject = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
@@ -122,6 +127,8 @@ export function ProjectBoardPage() {
       setProject(projRes.data.project);
       setTasks(tasksRes.data.tasks);
       setMembers(memRes.data.members);
+      // Authoritative REST snapshot supersedes prior socket timestamps.
+      blockerEventTsRef.current.clear();
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.message : 'Unable to load project board.');
     } finally {
@@ -196,13 +203,56 @@ export function ProjectBoardPage() {
       });
     });
 
+    const onBlockerCount = (envelope: {
+      workspaceId: string;
+      projectId?: string;
+      occurredAt?: string;
+      data?: {
+        taskId?: string;
+        openBlockerCount?: number;
+        blocker?: { updatedAt?: string };
+      };
+    }) => {
+      if (envelope.workspaceId !== workspaceId || envelope.projectId !== projectId) return;
+      const targetTaskId = envelope.data?.taskId;
+      const nextCount = envelope.data?.openBlockerCount;
+      if (!targetTaskId || typeof nextCount !== 'number') return;
+
+      const incomingTs =
+        Date.parse(envelope.occurredAt ?? '') ||
+        Date.parse(envelope.data?.blocker?.updatedAt ?? '') ||
+        0;
+      const lastTs = blockerEventTsRef.current.get(targetTaskId) ?? 0;
+      if (incomingTs > 0 && lastTs > 0 && incomingTs < lastTs) {
+        return;
+      }
+      if (incomingTs > 0) {
+        blockerEventTsRef.current.set(targetTaskId, incomingTs);
+      }
+
+      setTasks((prev) =>
+        prev.map((t) => (t.id === targetTaskId ? { ...t, openBlockerCount: nextCount } : t))
+      );
+    };
+
+    const unsubBlockerCreated = subscribe('blocker:created', onBlockerCount);
+    const unsubBlockerResolved = subscribe('blocker:resolved', onBlockerCount);
+
     return () => {
       unsubCreated();
       unsubUpdated();
       unsubDeleted();
       unsubProjectUpdated();
+      unsubBlockerCreated();
+      unsubBlockerResolved();
     };
   }, [workspaceId, projectId, subscribe]);
+
+  const handleOpenBlockerCountChange = useCallback((taskId: string, openCount: number) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, openBlockerCount: openCount } : t))
+    );
+  }, []);
 
   const assignableMembers = useMemo(() => {
     if (!project) return members;
@@ -213,6 +263,7 @@ export function ProjectBoardPage() {
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks.filter((t) => {
+      if (blockedOnly && (t.openBlockerCount ?? 0) === 0) return false;
       if (priorityFilter && t.priority !== priorityFilter) return false;
       if (assigneeFilter === 'unassigned' && t.assigneeId !== null) return false;
       if (assigneeFilter && assigneeFilter !== 'unassigned' && t.assigneeId !== assigneeFilter) {
@@ -223,7 +274,7 @@ export function ProjectBoardPage() {
       }
       return true;
     });
-  }, [tasks, priorityFilter, assigneeFilter, searchQuery]);
+  }, [tasks, blockedOnly, priorityFilter, assigneeFilter, searchQuery]);
 
   const tasksByStatus = useMemo(() => {
     const map: Record<TaskStatus, Task[]> = {
@@ -406,7 +457,7 @@ export function ProjectBoardPage() {
     moveTaskToStatus(task, targetColumn);
   }
 
-  const hasFilters = Boolean(assigneeFilter || priorityFilter || searchQuery.trim());
+  const hasFilters = Boolean(assigneeFilter || priorityFilter || blockedOnly || searchQuery.trim());
   const commentsTask = useMemo(
     () => (commentsTaskId ? tasks.find((t) => t.id === commentsTaskId) ?? null : null),
     [commentsTaskId, tasks]
@@ -574,12 +625,27 @@ export function ProjectBoardPage() {
               <option value="LOW">Low</option>
             </select>
 
+            <button
+              type="button"
+              onClick={() => setBlockedOnly((v) => !v)}
+              aria-pressed={blockedOnly}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                blockedOnly
+                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Blocked only
+            </button>
+
             {hasFilters && (
               <button
                 type="button"
                 onClick={() => {
                   setAssigneeFilter('');
                   setPriorityFilter('');
+                  setBlockedOnly(false);
                 }}
                 className="text-xs font-medium text-blue-600 hover:text-blue-700"
               >
@@ -673,6 +739,15 @@ export function ProjectBoardPage() {
                           <p className="mt-1.5 line-clamp-2 text-xs text-slate-500">
                             {task.description}
                           </p>
+                        )}
+
+                        {(task.openBlockerCount ?? 0) > 0 && (
+                          <div className="mt-2">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                              <ShieldAlert className="h-3 w-3" />
+                              Blocked ({task.openBlockerCount})
+                            </span>
+                          </div>
                         )}
 
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -898,8 +973,10 @@ export function ProjectBoardPage() {
           projectId={projectId}
           task={commentsTask}
           projectMembers={projectMemberList}
+          projectTasks={tasks}
           isArchived={isArchived}
           canModerate={canManageProject}
+          onOpenBlockerCountChange={handleOpenBlockerCountChange}
         />
       )}
     </div>

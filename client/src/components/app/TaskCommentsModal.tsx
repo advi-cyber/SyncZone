@@ -9,6 +9,8 @@ import type { Task, TaskComment, WorkspaceMember } from '../../types';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Avatar, Badge } from '../ui/Primitives';
+import { TaskBlockersSection } from './TaskBlockersSection';
+import { TaskDependenciesSection } from './TaskDependenciesSection';
 
 interface TaskCommentsModalProps {
   isOpen: boolean;
@@ -17,8 +19,10 @@ interface TaskCommentsModalProps {
   projectId: string;
   task: Task | null;
   projectMembers: WorkspaceMember[];
+  projectTasks?: Task[];
   isArchived: boolean;
   canModerate: boolean;
+  onOpenBlockerCountChange?: (taskId: string, openCount: number) => void;
 }
 
 function formatTimestamp(iso: string): string {
@@ -38,8 +42,10 @@ export function TaskCommentsModal({
   projectId,
   task,
   projectMembers,
+  projectTasks = [],
   isArchived,
   canModerate,
+  onOpenBlockerCountChange,
 }: TaskCommentsModalProps) {
   const { user } = useAuth();
   const { subscribe, reconnectCount } = useSocket();
@@ -47,6 +53,7 @@ export function TaskCommentsModal({
 
   const taskId = task?.id ?? null;
 
+  const [activeTab, setActiveTab] = useState<'comments' | 'dependencies' | 'blockers'>('comments');
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,6 +82,7 @@ export function TaskCommentsModal({
 
   useEffect(() => {
     if (isOpen && taskId) {
+      setActiveTab('comments');
       setContent('');
       setSubmitError(null);
       fetchComments(true);
@@ -179,16 +187,78 @@ export function TaskCommentsModal({
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
-          <Badge variant="blue">{task.status.replace('_', ' ')}</Badge>
-          <Badge variant={task.priority === 'URGENT' ? 'rose' : 'neutral'}>
-            {task.priority}
-          </Badge>
-          <span className="text-xs text-slate-500">
-            {task.assignee ? `Assigned to ${task.assignee.name}` : 'Unassigned'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="blue">{task.status.replace('_', ' ')}</Badge>
+            <Badge variant={task.priority === 'URGENT' ? 'rose' : 'neutral'}>
+              {task.priority}
+            </Badge>
+            <span className="text-xs text-slate-500">
+              {task.assignee ? `Assigned to ${task.assignee.name}` : 'Unassigned'}
+            </span>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab('comments')}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                activeTab === 'comments'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Comments
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dependencies')}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                activeTab === 'dependencies'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Dependencies
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('blockers')}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                activeTab === 'blockers'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Blockers
+              {(task.openBlockerCount ?? 0) > 0 && (
+                <span className="ml-1.5 inline-flex items-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                  {task.openBlockerCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
+        {activeTab === 'blockers' ? (
+          <TaskBlockersSection
+            workspaceId={workspaceId}
+            projectId={projectId}
+            task={task}
+            isArchived={isArchived}
+            canModerate={canModerate}
+            onOpenCountChange={onOpenBlockerCountChange}
+          />
+        ) : activeTab === 'dependencies' ? (
+          <TaskDependenciesSection
+            workspaceId={workspaceId}
+            projectId={projectId}
+            taskId={task.id}
+            projectTasks={projectTasks}
+            isArchived={isArchived}
+          />
+        ) : (
+        <>
         {/* Comments List */}
         <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
           {isLoading ? (
@@ -341,6 +411,8 @@ export function TaskCommentsModal({
               </Button>
             </div>
           </form>
+        )}
+        </>
         )}
       </div>
     </Modal>

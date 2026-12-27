@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { ToastProvider } from './context/ToastContext';
 import { LandingPage } from './pages/LandingPage';
+import { BlockersPage } from './pages/app/BlockersPage';
 import { DashboardPage } from './pages/app/DashboardPage';
 import { ProjectBoardPage } from './pages/app/ProjectBoardPage';
 import { SettingsPage } from './pages/app/SettingsPage';
@@ -46,6 +47,7 @@ export function App() {
             <Route element={<ProtectedRoute requireWorkspace={true} />}>
               <Route path="/app" element={<AppShell />}>
                 <Route index element={<DashboardPage />} />
+                <Route path="blockers" element={<BlockersPage />} />
                 <Route path="team" element={<TeamPage />} />
                 <Route path="projects/:projectId" element={<ProjectBoardPage />} />
                 <Route path="settings" element={<SettingsPage />} />

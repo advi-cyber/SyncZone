@@ -14,6 +14,7 @@ export interface IProject extends Document {
   endDate: Date | null;
   createdBy: mongoose.Types.ObjectId;
   memberIds: mongoose.Types.ObjectId[];
+  dependencyGraphVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,6 +70,13 @@ const projectSchema = new Schema<IProject>(
         ref: 'User',
       },
     ],
+    // Monotonic version field incremented inside MongoDB transactions to serialize
+    // task dependency graph mutations per project via WiredTiger write-conflict locks.
+    dependencyGraphVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   {
     timestamps: true,

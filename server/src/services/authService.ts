@@ -1,12 +1,14 @@
 import bcrypt from 'bcryptjs';
 import { getAllowedOrigins, getEnv } from '../config/env';
 import { ActivityLog } from '../models/ActivityLog';
+import { Blocker } from '../models/Blocker';
 import { Invitation } from '../models/Invitation';
 import { Notification } from '../models/Notification';
 import { Project } from '../models/Project';
 import { Subscription } from '../models/Subscription';
 import { Task } from '../models/Task';
 import { TaskComment } from '../models/TaskComment';
+import { TaskDependency } from '../models/TaskDependency';
 import { User, pickAvatarColor, type IUser } from '../models/User';
 import { Workspace } from '../models/Workspace';
 import { WorkspaceMember } from '../models/WorkspaceMember';
@@ -239,6 +241,8 @@ export async function deleteUserAccount(userId: string, password: string) {
 
   const ownedIds = ownedWorkspaces.map((ws) => ws._id);
   if (ownedIds.length > 0) {
+    await Blocker.deleteMany({ workspaceId: { $in: ownedIds } });
+    await TaskDependency.deleteMany({ workspaceId: { $in: ownedIds } });
     await TaskComment.deleteMany({ workspaceId: { $in: ownedIds } });
     await ActivityLog.deleteMany({ workspaceId: { $in: ownedIds } });
     await Notification.deleteMany({ workspaceId: { $in: ownedIds } });

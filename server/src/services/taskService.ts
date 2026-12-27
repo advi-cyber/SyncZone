@@ -1,11 +1,15 @@
 import mongoose from 'mongoose';
+import { Blocker } from '../models/Blocker';
 import { Project } from '../models/Project';
 import { Task, type TaskPriority, type TaskStatus } from '../models/Task';
 import { TaskComment } from '../models/TaskComment';
+import { TaskDependency } from '../models/TaskDependency';
 import { WorkspaceMember, type WorkspaceRole } from '../models/WorkspaceMember';
 import { emitTaskCreated, emitTaskDeleted, emitTaskUpdated } from '../socket/emitter';
 import { AppError } from '../utils/AppError';
+import { runSnapshotTransaction } from '../utils/dependencyLock';
 import { recordActivity } from './activityService';
+import { getIncompletePrerequisites } from './dependencyService';
 import {
   createNotifications,
   filterAuthorizedProjectRecipients,
@@ -38,6 +42,7 @@ export interface TaskDTO {
   dueDate: Date | null;
   createdBy: string;
   creatorName: string;
+  openBlockerCount: number;
   position: number;
   createdAt: Date;
   updatedAt: Date;
@@ -59,7 +64,7 @@ interface SerializableTask {
   updatedAt: Date;
 }
 
-function serializeTask(task: SerializableTask): TaskDTO {
+function serializeTask(task: SerializableTask, openBlockerCount = 0): TaskDTO {
   const assigneeObj =
     task.assigneeId && typeof task.assigneeId === 'object' && 'name' in task.assigneeId
       ? (task.assigneeId as PopulatedUserRef)
@@ -93,6 +98,7 @@ function serializeTask(task: SerializableTask): TaskDTO {
     dueDate: task.dueDate,
     createdBy: creatorObj ? creatorObj._id.toString() : task.createdBy.toString(),
     creatorName: creatorObj ? creatorObj.name : 'Team member',
+    openBlockerCount,
     position: task.position,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
@@ -188,7 +194,23 @@ export async function listProjectTasks(
     .sort({ status: 1, position: 1, createdAt: -1 })
     .lean();
 
-  return tasks.map((task) => serializeTask(task));
+  const blockerCounts =
+    tasks.length > 0
+      ? await Blocker.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+          {
+            $match: {
+              workspaceId: new mongoose.Types.ObjectId(workspaceId),
+              projectId: new mongoose.Types.ObjectId(projectId),
+              taskId: { $in: tasks.map((t) => t._id) },
+              status: 'OPEN',
+            },
+          },
+          { $group: { _id: '$taskId', count: { $sum: 1 } } },
+        ])
+      : [];
+  const countMap = new Map(blockerCounts.map((c) => [c._id.toString(), c.count]));
+
+  return tasks.map((task) => serializeTask(task, countMap.get(task._id.toString()) ?? 0));
 }
 
 export async function getTaskById(
@@ -212,7 +234,14 @@ export async function getTaskById(
     throw new AppError('Task not found in this project.', 404, 'TASK_NOT_FOUND');
   }
 
-  return serializeTask(task);
+  const openBlockerCount = await Blocker.countDocuments({
+    workspaceId,
+    projectId,
+    taskId: task._id,
+    status: 'OPEN',
+  });
+
+  return serializeTask(task, openBlockerCount);
 }
 
 export async function createProjectTask(
@@ -346,28 +375,145 @@ export async function updateProjectTask(
     }
   }
 
+  // Enforce dependency transition guard: tasks with incomplete prerequisites cannot
+  // advance to IN_PROGRESS, REVIEW, or DONE (moving back to TODO is always allowed).
+  if (
+    input.status !== undefined &&
+    input.status !== task.status &&
+    input.status !== 'TODO'
+  ) {
+    const blockingTasks = await getIncompletePrerequisites(workspaceId, projectId, taskId);
+    if (blockingTasks.length > 0) {
+      const names = blockingTasks.map((t) => `"${t.title}"`).join(', ');
+      throw new AppError(
+        `Cannot move task to ${input.status.replace('_', ' ')} while prerequisite task(s) are incomplete: ${names}.`,
+        409,
+        'DEPENDENCY_BLOCKED',
+        { blockingTasks }
+      );
+    }
+  }
+
   const prevStatus = task.status;
   const prevAssigneeId = task.assigneeId ? task.assigneeId.toString() : null;
   const prevPriority = task.priority;
   const prevTitle = task.title;
   const prevDueMs = task.dueDate ? task.dueDate.getTime() : null;
 
-  if (input.title !== undefined) task.title = input.title;
-  if (input.description !== undefined) task.description = input.description;
-  if (input.status !== undefined) task.status = input.status;
-  if (input.priority !== undefined) task.priority = input.priority;
-  if (input.position !== undefined) task.position = input.position;
-  if (input.dueDate !== undefined) task.dueDate = input.dueDate ? new Date(input.dueDate) : null;
-  if (input.assigneeId !== undefined) {
-    task.assigneeId = await resolveValidatedAssignee(
-      workspaceId,
-      project,
-      actor.role,
-      input.assigneeId
-    );
-  }
+  // Enforce blocker completion guard atomically with the task update when moving
+  // to DONE so a concurrent blocker creation can never commit alongside DONE.
+  if (input.status === 'DONE' && task.status !== 'DONE') {
+    const validatedAssigneeForDone =
+      input.assigneeId !== undefined
+        ? await resolveValidatedAssignee(workspaceId, project, actor.role, input.assigneeId)
+        : undefined;
 
-  await task.save();
+    await runSnapshotTransaction(
+      async (session) => {
+        const txProject = await Project.findOne({ _id: projectId, workspaceId })
+          .select('status')
+          .session(session)
+          .lean();
+        if (!txProject || txProject.status === 'ARCHIVED') {
+          throw new AppError(
+            'Cannot edit tasks inside an archived project. Restore the project first.',
+            400,
+            'PROJECT_ARCHIVED'
+          );
+        }
+
+        // First write serializes against concurrent createBlocker transactions on the same task.
+        const lockedTask = await Task.findOneAndUpdate(
+          { _id: taskId, workspaceId, projectId },
+          { $inc: { blockerVersion: 1 } },
+          { new: true, session, timestamps: false }
+        );
+        if (!lockedTask) {
+          throw new AppError('Task not found in this project.', 404, 'TASK_NOT_FOUND');
+        }
+
+        if (actor.role === 'MEMBER') {
+          const isCreator = lockedTask.createdBy.toString() === actor.id;
+          const isAssignee = lockedTask.assigneeId?.toString() === actor.id;
+          if (!isCreator && !isAssignee) {
+            throw new AppError(
+              'Members can only edit tasks they created or are assigned to.',
+              403,
+              'TASK_EDIT_FORBIDDEN'
+            );
+          }
+        }
+
+        const openBlockers = await Blocker.find({
+          workspaceId,
+          projectId,
+          taskId: lockedTask._id,
+          status: 'OPEN',
+        })
+          .select('reason severity')
+          .session(session)
+          .lean();
+
+        if (openBlockers.length > 0) {
+          throw new AppError(
+            `Cannot move task to Done while ${openBlockers.length} open blocker${openBlockers.length === 1 ? ' remains' : 's remain'} unresolved.`,
+            409,
+            'TASK_BLOCKED',
+            {
+              openBlockers: openBlockers.map((b) => ({
+                id: b._id.toString(),
+                reason: b.reason,
+                severity: b.severity,
+              })),
+            }
+          );
+        }
+
+        if (input.title !== undefined) lockedTask.title = input.title;
+        if (input.description !== undefined) lockedTask.description = input.description;
+        lockedTask.status = 'DONE';
+        if (input.priority !== undefined) lockedTask.priority = input.priority;
+        if (input.position !== undefined) lockedTask.position = input.position;
+        if (input.dueDate !== undefined) {
+          lockedTask.dueDate = input.dueDate ? new Date(input.dueDate) : null;
+        }
+        if (validatedAssigneeForDone !== undefined) {
+          lockedTask.assigneeId = validatedAssigneeForDone;
+        }
+
+        await lockedTask.save({ session });
+        task.title = lockedTask.title;
+        task.description = lockedTask.description;
+        task.status = lockedTask.status;
+        task.priority = lockedTask.priority;
+        task.position = lockedTask.position;
+        task.dueDate = lockedTask.dueDate;
+        task.assigneeId = lockedTask.assigneeId;
+        task.updatedAt = lockedTask.updatedAt;
+      },
+      {
+        busyMessage: 'Another update is in progress for this task. Please retry in a moment.',
+        busyCode: 'TASK_LOCK_BUSY',
+      }
+    );
+  } else {
+    if (input.title !== undefined) task.title = input.title;
+    if (input.description !== undefined) task.description = input.description;
+    if (input.status !== undefined) task.status = input.status;
+    if (input.priority !== undefined) task.priority = input.priority;
+    if (input.position !== undefined) task.position = input.position;
+    if (input.dueDate !== undefined) task.dueDate = input.dueDate ? new Date(input.dueDate) : null;
+    if (input.assigneeId !== undefined) {
+      task.assigneeId = await resolveValidatedAssignee(
+        workspaceId,
+        project,
+        actor.role,
+        input.assigneeId
+      );
+    }
+
+    await task.save();
+  }
 
   const nextAssigneeId = task.assigneeId ? task.assigneeId.toString() : null;
   const nextDueMs = task.dueDate ? task.dueDate.getTime() : null;
@@ -514,7 +660,15 @@ export async function deleteProjectTask(
   }
 
   await Task.deleteOne({ _id: task._id });
-  await TaskComment.deleteMany({ workspaceId, projectId, taskId: task._id });
+  await Promise.all([
+    TaskComment.deleteMany({ workspaceId, projectId, taskId: task._id }),
+    TaskDependency.deleteMany({
+      workspaceId,
+      projectId,
+      $or: [{ taskId: task._id }, { dependsOnTaskId: task._id }],
+    }),
+    Blocker.deleteMany({ workspaceId, projectId, taskId: task._id }),
+  ]);
 
   await recordActivity({
     workspaceId,

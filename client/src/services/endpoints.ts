@@ -1,5 +1,8 @@
 import type {
   ActivityLogItem,
+  BlockerItem,
+  BlockerSeverity,
+  BlockerStatus,
   InvitationPreview,
   InvitationRole,
   NotificationItem,
@@ -10,9 +13,11 @@ import type {
   Task,
   TaskComment,
   TaskCounts,
+  TaskDependencies,
   TaskPriority,
   TaskStatus,
   User,
+  WorkspaceBlockersResponse,
   WorkspaceInvitation,
   WorkspaceMember,
   WorkspaceSummary,
@@ -291,6 +296,94 @@ export const commentApi = {
     return apiRequest<{ deleted: boolean }>(
       `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/comments/${commentId}`,
       { method: 'DELETE' }
+    );
+  },
+};
+
+export const dependencyApi = {
+  list(workspaceId: string, projectId: string, taskId: string) {
+    return apiRequest<TaskDependencies>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/dependencies`
+    );
+  },
+  add(workspaceId: string, projectId: string, taskId: string, dependsOnTaskId: string) {
+    return apiRequest<TaskDependencies>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/dependencies`,
+      { method: 'POST', body: { dependsOnTaskId } }
+    );
+  },
+  remove(workspaceId: string, projectId: string, taskId: string, dependsOnTaskId: string) {
+    return apiRequest<TaskDependencies>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/dependencies/${dependsOnTaskId}`,
+      { method: 'DELETE' }
+    );
+  },
+};
+
+export const blockerApi = {
+  listWorkspace(
+    workspaceId: string,
+    params?: { status?: BlockerStatus | 'ALL'; severity?: BlockerSeverity; projectId?: string }
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.severity) qs.set('severity', params.severity);
+    if (params?.projectId) qs.set('projectId', params.projectId);
+    const query = qs.toString();
+    return apiRequest<WorkspaceBlockersResponse>(
+      `/workspaces/${workspaceId}/blockers${query ? `?${query}` : ''}`
+    );
+  },
+  listProject(
+    workspaceId: string,
+    projectId: string,
+    params?: { status?: BlockerStatus | 'ALL'; severity?: BlockerSeverity; taskId?: string }
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.severity) qs.set('severity', params.severity);
+    if (params?.taskId) qs.set('taskId', params.taskId);
+    const query = qs.toString();
+    return apiRequest<{ blockers: BlockerItem[] }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/blockers${query ? `?${query}` : ''}`
+    );
+  },
+  listTask(workspaceId: string, projectId: string, taskId: string) {
+    return apiRequest<{ blockers: BlockerItem[] }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/blockers`
+    );
+  },
+  create(
+    workspaceId: string,
+    projectId: string,
+    taskId: string,
+    input: { reason: string; severity: BlockerSeverity }
+  ) {
+    return apiRequest<{ blocker: BlockerItem }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/tasks/${taskId}/blockers`,
+      { method: 'POST', body: input }
+    );
+  },
+  update(
+    workspaceId: string,
+    projectId: string,
+    blockerId: string,
+    input: { reason?: string; severity?: BlockerSeverity }
+  ) {
+    return apiRequest<{ blocker: BlockerItem }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/blockers/${blockerId}`,
+      { method: 'PATCH', body: input }
+    );
+  },
+  resolve(
+    workspaceId: string,
+    projectId: string,
+    blockerId: string,
+    input: { resolutionNote?: string }
+  ) {
+    return apiRequest<{ blocker: BlockerItem }>(
+      `/workspaces/${workspaceId}/projects/${projectId}/blockers/${blockerId}/resolve`,
+      { method: 'PATCH', body: input }
     );
   },
 };

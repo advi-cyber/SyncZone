@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { Server } from 'socket.io';
 import type { ActivityLogDTO } from '../services/activityService';
+import type { BlockerDTO } from '../services/blockerService';
 import type { TaskCommentDTO } from '../services/commentService';
 import type { NotificationDTO } from '../services/notificationService';
 import type { TaskDTO } from '../services/taskService';
@@ -27,7 +28,11 @@ export type RealtimeEventName =
   | 'project:created'
   | 'project:updated'
   | 'notification:new'
-  | 'notification:updated';
+  | 'notification:updated'
+  | 'dependency:updated'
+  | 'blocker:created'
+  | 'blocker:updated'
+  | 'blocker:resolved';
 
 let ioInstance: Server | null = null;
 
@@ -212,6 +217,54 @@ export function emitNotificationUpdated(
     'notification:updated',
     buildEnvelope({ workspaceId, data })
   );
+}
+
+export function emitDependencyUpdated(
+  workspaceId: string,
+  projectId: string,
+  actorId: string,
+  data: {
+    taskId: string;
+    dependsOnTaskId: string;
+    action: 'ADDED' | 'REMOVED';
+  }
+): void {
+  if (!ioInstance) return;
+  ioInstance.to(projectRoom(projectId)).emit(
+    'dependency:updated',
+    buildEnvelope({ workspaceId, projectId, actorId, data })
+  );
+}
+
+/**
+ * Emits blocker events ONLY to authorized users' personal rooms
+ * (workspace OWNER/ADMIN + project.memberIds) so both ProjectBoardPage and
+ * the workspace-wide BlockersPage receive live updates without leaking private
+ * project/blocker data to unassigned MEMBERs.
+ */
+export function emitBlockerEvent(
+  eventName: 'blocker:created' | 'blocker:updated' | 'blocker:resolved',
+  workspaceId: string,
+  projectId: string,
+  actorId: string,
+  data: {
+    blocker: BlockerDTO;
+    taskId: string;
+    openBlockerCount: number;
+  },
+  authorizedUserIds: string[]
+): void {
+  if (!ioInstance || authorizedUserIds.length === 0) return;
+  const envelope = buildEnvelope({
+    workspaceId,
+    projectId,
+    actorId,
+    data,
+  });
+  const uniqueIds = Array.from(new Set(authorizedUserIds));
+  for (const uid of uniqueIds) {
+    ioInstance.to(userRoom(uid)).emit(eventName, envelope);
+  }
 }
 
 /**

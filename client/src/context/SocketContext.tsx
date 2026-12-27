@@ -60,6 +60,10 @@ const SUBSCRIBED_EVENTS = [
   'activity:created',
   'project:created',
   'project:updated',
+  'dependency:updated',
+  'blocker:created',
+  'blocker:updated',
+  'blocker:resolved',
 ] as const;
 
 export function SocketProvider({ children }: { children: ReactNode }) {

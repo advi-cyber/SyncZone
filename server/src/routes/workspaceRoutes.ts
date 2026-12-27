@@ -1,13 +1,23 @@
 import { Router } from 'express';
 import * as activityController from '../controllers/activityController';
+import * as blockerController from '../controllers/blockerController';
 import * as commentController from '../controllers/commentController';
+import * as dependencyController from '../controllers/dependencyController';
 import * as memberController from '../controllers/memberController';
 import * as taskController from '../controllers/taskController';
 import * as workspaceController from '../controllers/workspaceController';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceMember } from '../middleware/requireWorkspaceMember';
 import { validateBody, validateQuery } from '../middleware/validateRequest';
+import {
+  createBlockerSchema,
+  projectBlockersQuerySchema,
+  resolveBlockerSchema,
+  updateBlockerSchema,
+  workspaceBlockersQuerySchema,
+} from '../validators/blockerValidators';
 import { activityQuerySchema, createCommentSchema } from '../validators/collabValidators';
+import { addDependencySchema } from '../validators/dependencyValidators';
 import { createTaskSchema, updateTaskSchema } from '../validators/taskValidators';
 import {
   archiveProjectSchema,
@@ -138,6 +148,61 @@ router.delete(
   '/:workspaceId/projects/:projectId/tasks/:taskId/comments/:commentId',
   requireWorkspaceMember(),
   commentController.removeComment
+);
+
+// Task dependencies (same-workspace, same-project, cycle-safe)
+router.get(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/dependencies',
+  requireWorkspaceMember(),
+  dependencyController.listDependencies
+);
+router.post(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/dependencies',
+  requireWorkspaceMember(),
+  validateBody(addDependencySchema),
+  dependencyController.createDependency
+);
+router.delete(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/dependencies/:dependsOnTaskId',
+  requireWorkspaceMember(),
+  dependencyController.deleteDependency
+);
+
+// Blockers (manual impediments, separate from structural task dependencies)
+router.get(
+  '/:workspaceId/blockers',
+  requireWorkspaceMember(),
+  validateQuery(workspaceBlockersQuerySchema),
+  blockerController.getWorkspaceBlockers
+);
+router.get(
+  '/:workspaceId/projects/:projectId/blockers',
+  requireWorkspaceMember(),
+  validateQuery(projectBlockersQuerySchema),
+  blockerController.getProjectBlockers
+);
+router.get(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/blockers',
+  requireWorkspaceMember(),
+  blockerController.getTaskBlockers
+);
+router.post(
+  '/:workspaceId/projects/:projectId/tasks/:taskId/blockers',
+  requireWorkspaceMember(),
+  validateBody(createBlockerSchema),
+  blockerController.reportBlocker
+);
+router.patch(
+  '/:workspaceId/projects/:projectId/blockers/:blockerId',
+  requireWorkspaceMember(),
+  validateBody(updateBlockerSchema),
+  blockerController.editBlocker
+);
+router.patch(
+  '/:workspaceId/projects/:projectId/blockers/:blockerId/resolve',
+  requireWorkspaceMember(),
+  validateBody(resolveBlockerSchema),
+  blockerController.resolveTaskBlocker
 );
 
 // Project activity feed (read-only / immutable via API)

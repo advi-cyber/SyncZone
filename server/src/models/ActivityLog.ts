@@ -11,9 +11,14 @@ export type ActivityAction =
   | 'TASK_ASSIGNED'
   | 'TASK_DELETED'
   | 'COMMENT_ADDED'
-  | 'COMMENT_DELETED';
+  | 'COMMENT_DELETED'
+  | 'DEPENDENCY_ADDED'
+  | 'DEPENDENCY_REMOVED'
+  | 'BLOCKER_REPORTED'
+  | 'BLOCKER_UPDATED'
+  | 'BLOCKER_RESOLVED';
 
-export type ActivityEntityType = 'PROJECT' | 'TASK' | 'COMMENT';
+export type ActivityEntityType = 'PROJECT' | 'TASK' | 'COMMENT' | 'DEPENDENCY' | 'BLOCKER';
 
 export interface IActivityLog extends Document {
   _id: mongoose.Types.ObjectId;
@@ -67,12 +72,17 @@ const activityLogSchema = new Schema<IActivityLog>(
         'TASK_DELETED',
         'COMMENT_ADDED',
         'COMMENT_DELETED',
+        'DEPENDENCY_ADDED',
+        'DEPENDENCY_REMOVED',
+        'BLOCKER_REPORTED',
+        'BLOCKER_UPDATED',
+        'BLOCKER_RESOLVED',
       ],
       required: true,
     },
     entityType: {
       type: String,
-      enum: ['PROJECT', 'TASK', 'COMMENT'],
+      enum: ['PROJECT', 'TASK', 'COMMENT', 'DEPENDENCY', 'BLOCKER'],
       required: true,
     },
     entityId: {

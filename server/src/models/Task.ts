@@ -14,6 +14,7 @@ export interface ITask extends Document {
   assigneeId: mongoose.Types.ObjectId | null;
   dueDate: Date | null;
   createdBy: mongoose.Types.ObjectId;
+  blockerVersion: number;
   position: number;
   createdAt: Date;
   updatedAt: Date;
@@ -71,6 +72,13 @@ const taskSchema = new Schema<ITask>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+    },
+    // Monotonic version field incremented inside MongoDB transactions to serialize
+    // blocker creation against task completion (DONE) via WiredTiger write-conflict locks.
+    blockerVersion: {
+      type: Number,
+      default: 0,
+      select: false,
     },
     position: {
       type: Number,

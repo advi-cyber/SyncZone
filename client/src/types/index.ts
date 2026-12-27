@@ -127,6 +127,7 @@ export interface Task {
   dueDate: string | null;
   createdBy: string;
   creatorName: string;
+  openBlockerCount?: number;
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -152,6 +153,66 @@ export interface TaskComment {
   updatedAt: string;
 }
 
+export interface DependencyTaskItem {
+  id: string;
+  taskId: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  createdAt: string;
+}
+
+export interface TaskDependencies {
+  taskId: string;
+  prerequisites: DependencyTaskItem[];
+  dependents: DependencyTaskItem[];
+  incompletePrerequisiteCount: number;
+  isBlocked: boolean;
+}
+
+export type BlockerStatus = 'OPEN' | 'RESOLVED';
+export type BlockerSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface BlockerUser {
+  id: string | null;
+  name: string;
+  avatarColor: string;
+}
+
+export interface BlockerItem {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  projectName: string;
+  projectStatus: ProjectStatus;
+  taskId: string;
+  taskTitle: string;
+  taskStatus: TaskStatus;
+  taskPriority: TaskPriority;
+  taskCreatedBy: string | null;
+  taskAssignee: BlockerUser | null;
+  reason: string;
+  severity: BlockerSeverity;
+  status: BlockerStatus;
+  reportedBy: BlockerUser;
+  resolvedBy: BlockerUser | null;
+  resolvedAt: string | null;
+  resolutionNote: string;
+  durationMs: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceBlockersResponse {
+  blockers: BlockerItem[];
+  summary: {
+    openCount: number;
+    criticalCount: number;
+    resolvedCount: number;
+  };
+}
+
 export type ActivityAction =
   | 'PROJECT_CREATED'
   | 'PROJECT_UPDATED'
@@ -163,7 +224,12 @@ export type ActivityAction =
   | 'TASK_ASSIGNED'
   | 'TASK_DELETED'
   | 'COMMENT_ADDED'
-  | 'COMMENT_DELETED';
+  | 'COMMENT_DELETED'
+  | 'DEPENDENCY_ADDED'
+  | 'DEPENDENCY_REMOVED'
+  | 'BLOCKER_REPORTED'
+  | 'BLOCKER_UPDATED'
+  | 'BLOCKER_RESOLVED';
 
 export interface ActivityLogItem {
   id: string;
@@ -176,7 +242,7 @@ export interface ActivityLogItem {
     avatarColor: string;
   };
   action: ActivityAction;
-  entityType: 'PROJECT' | 'TASK' | 'COMMENT';
+  entityType: 'PROJECT' | 'TASK' | 'COMMENT' | 'DEPENDENCY' | 'BLOCKER';
   entityId: string;
   summary: string;
   metadata: Record<string, string | number | boolean | null>;
@@ -188,7 +254,9 @@ export type NotificationType =
   | 'TASK_UPDATED'
   | 'COMMENT_ADDED'
   | 'MENTION'
-  | 'PROJECT_UPDATED';
+  | 'PROJECT_UPDATED'
+  | 'BLOCKER_REPORTED'
+  | 'BLOCKER_RESOLVED';
 
 export interface NotificationItem {
   id: string;
