@@ -10,6 +10,9 @@ import type {
   Project,
   ProjectPriority,
   ProjectStatus,
+  StandupDashboard,
+  StandupEntry,
+  StandupHistoryDay,
   Task,
   TaskComment,
   TaskCounts,
@@ -99,13 +102,13 @@ export const workspaceApi = {
   list() {
     return apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces');
   },
-  create(input: { name: string; description?: string }) {
+  create(input: { name: string; description?: string; timezone?: string }) {
     return apiRequest<{ workspace: WorkspaceSummary }>('/workspaces', {
       method: 'POST',
       body: input,
     });
   },
-  update(workspaceId: string, input: { name: string; description?: string }) {
+  update(workspaceId: string, input: { name: string; description?: string; timezone?: string }) {
     return apiRequest<{ workspace: WorkspaceSummary }>(`/workspaces/${workspaceId}`, {
       method: 'PATCH',
       body: input,
@@ -408,6 +411,38 @@ export const workloadApi = {
       method: 'POST',
       body: input,
     });
+  },
+};
+
+export const standupApi = {
+  getByDate(workspaceId: string, date?: string) {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiRequest<StandupDashboard>(`/workspaces/${workspaceId}/standups${qs}`);
+  },
+  getHistory(workspaceId: string, params?: { limit?: number; before?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.before) qs.set('before', params.before);
+    const query = qs.toString();
+    return apiRequest<{ days: StandupHistoryDay[]; nextCursor: string | null }>(
+      `/workspaces/${workspaceId}/standups/history${query ? `?${query}` : ''}`
+    );
+  },
+  submit(workspaceId: string, input: { yesterday: string; today: string; blockers?: string }) {
+    return apiRequest<{ entry: StandupEntry }>(`/workspaces/${workspaceId}/standups`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  update(
+    workspaceId: string,
+    standupId: string,
+    input: { yesterday?: string; today?: string; blockers?: string }
+  ) {
+    return apiRequest<{ entry: StandupEntry }>(
+      `/workspaces/${workspaceId}/standups/${standupId}`,
+      { method: 'PATCH', body: input }
+    );
   },
 };
 

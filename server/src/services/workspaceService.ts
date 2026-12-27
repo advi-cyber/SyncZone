@@ -31,6 +31,7 @@ export interface WorkspaceSummaryDTO {
   name: string;
   slug: string;
   description: string;
+  timezone: string;
   ownerId: string;
   role: WorkspaceRole;
   plan: PlanTier;
@@ -190,6 +191,7 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
       name: ws.name,
       slug: ws.slug,
       description: ws.description,
+      timezone: ws.timezone || 'UTC',
       ownerId: ws.ownerId.toString(),
       role: roleMap.get(id) ?? 'MEMBER',
       plan,
@@ -205,7 +207,7 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
 
 export async function createWorkspace(
   userId: string,
-  input: { name: string; description?: string }
+  input: { name: string; description?: string; timezone?: string }
 ): Promise<WorkspaceSummaryDTO> {
   return withUserWorkspaceQuotaLock(userId, async () => {
     // Enforce the Free plan workspace limit until higher plans are enabled in Phase 5.
@@ -223,6 +225,7 @@ export async function createWorkspace(
       name: input.name,
       slug: generateWorkspaceSlug(input.name),
       description: input.description ?? '',
+      timezone: input.timezone ?? 'UTC',
       ownerId: userId,
     });
 
@@ -247,6 +250,7 @@ export async function createWorkspace(
       name: workspace.name,
       slug: workspace.slug,
       description: workspace.description,
+      timezone: workspace.timezone || 'UTC',
       ownerId: workspace.ownerId.toString(),
       role: 'OWNER',
       plan: 'FREE',
@@ -262,11 +266,19 @@ export async function createWorkspace(
 
 export async function updateWorkspaceDetails(
   workspaceId: string,
-  input: { name: string; description?: string }
+  input: { name: string; description?: string; timezone?: string }
 ) {
+  const updates: Record<string, unknown> = {
+    name: input.name,
+    description: input.description ?? '',
+  };
+  if (input.timezone !== undefined) {
+    updates.timezone = input.timezone;
+  }
+
   const workspace = await Workspace.findByIdAndUpdate(
     workspaceId,
-    { $set: { name: input.name, description: input.description ?? '' } },
+    { $set: updates },
     { new: true, runValidators: true }
   ).lean();
 
@@ -279,6 +291,7 @@ export async function updateWorkspaceDetails(
     name: workspace.name,
     slug: workspace.slug,
     description: workspace.description,
+    timezone: workspace.timezone || 'UTC',
     ownerId: workspace.ownerId.toString(),
     createdAt: workspace.createdAt,
     updatedAt: workspace.updatedAt,

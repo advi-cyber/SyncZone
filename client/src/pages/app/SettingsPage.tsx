@@ -30,6 +30,7 @@ export function SettingsPage() {
   // Workspace settings form
   const [wsName, setWsName] = useState(activeWorkspace?.name ?? '');
   const [wsDescription, setWsDescription] = useState(activeWorkspace?.description ?? '');
+  const [wsTimezone, setWsTimezone] = useState(activeWorkspace?.timezone ?? 'UTC');
   const [wsSaving, setWsSaving] = useState(false);
 
   // Delete account modal
@@ -46,6 +47,7 @@ export function SettingsPage() {
   useEffect(() => {
     setWsName(activeWorkspace?.name ?? '');
     setWsDescription(activeWorkspace?.description ?? '');
+    setWsTimezone(activeWorkspace?.timezone ?? 'UTC');
   }, [activeWorkspace]);
 
   const canEditWorkspace = activeWorkspace?.role === 'OWNER' || activeWorkspace?.role === 'ADMIN';
@@ -96,6 +98,7 @@ export function SettingsPage() {
       await workspaceApi.update(activeWorkspace.id, {
         name: wsName.trim(),
         description: wsDescription.trim(),
+        timezone: wsTimezone.trim() || 'UTC',
       });
       await refreshSession();
       success('Workspace updated', 'Workspace settings have been saved.');
@@ -194,6 +197,41 @@ export function SettingsPage() {
               value={wsDescription}
               onChange={(e) => setWsDescription(e.target.value)}
             />
+            <div>
+              <label
+                htmlFor="ws-timezone"
+                className="mb-1.5 block text-xs font-medium text-slate-700"
+              >
+                Workspace timezone (IANA)
+              </label>
+              <input
+                id="ws-timezone"
+                name="wsTimezone"
+                list="common-iana-timezones"
+                disabled={!canEditWorkspace}
+                value={wsTimezone}
+                onChange={(e) => setWsTimezone(e.target.value)}
+                placeholder="e.g., UTC, Asia/Kolkata, America/New_York"
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+              <datalist id="common-iana-timezones">
+                <option value="UTC" />
+                <option value="Asia/Kolkata" />
+                <option value="Asia/Singapore" />
+                <option value="Asia/Tokyo" />
+                <option value="Europe/London" />
+                <option value="Europe/Berlin" />
+                <option value="America/New_York" />
+                <option value="America/Chicago" />
+                <option value="America/Denver" />
+                <option value="America/Los_Angeles" />
+                <option value="Australia/Sydney" />
+              </datalist>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Determines the daily calendar date for async standups. Existing submissions keep
+                their original timezone snapshot.
+              </p>
+            </div>
             {canEditWorkspace ? (
               <div className="flex justify-end">
                 <Button type="submit" isLoading={wsSaving}>

@@ -4,6 +4,7 @@ import * as blockerController from '../controllers/blockerController';
 import * as commentController from '../controllers/commentController';
 import * as dependencyController from '../controllers/dependencyController';
 import * as memberController from '../controllers/memberController';
+import * as standupController from '../controllers/standupController';
 import * as taskController from '../controllers/taskController';
 import * as workloadController from '../controllers/workloadController';
 import * as workspaceController from '../controllers/workspaceController';
@@ -19,6 +20,12 @@ import {
 } from '../validators/blockerValidators';
 import { activityQuerySchema, createCommentSchema } from '../validators/collabValidators';
 import { addDependencySchema } from '../validators/dependencyValidators';
+import {
+  createStandupSchema,
+  standupDateQuerySchema,
+  standupHistoryQuerySchema,
+  updateStandupSchema,
+} from '../validators/standupValidators';
 import { createTaskSchema, updateTaskSchema } from '../validators/taskValidators';
 import { reassignTaskSchema, workloadQuerySchema } from '../validators/workloadValidators';
 import {
@@ -219,6 +226,32 @@ router.post(
   requireWorkspaceMember(),
   validateBody(reassignTaskSchema),
   workloadController.reassignTask
+);
+
+// Async Daily Standups (timezone-aware, one entry per user per local day)
+router.get(
+  '/:workspaceId/standups/history',
+  requireWorkspaceMember(),
+  validateQuery(standupHistoryQuerySchema),
+  standupController.listStandupHistory
+);
+router.get(
+  '/:workspaceId/standups',
+  requireWorkspaceMember(),
+  validateQuery(standupDateQuerySchema),
+  standupController.listStandups
+);
+router.post(
+  '/:workspaceId/standups',
+  requireWorkspaceMember(),
+  validateBody(createStandupSchema),
+  standupController.createStandup
+);
+router.patch(
+  '/:workspaceId/standups/:standupId',
+  requireWorkspaceMember(),
+  validateBody(updateStandupSchema),
+  standupController.editStandup
 );
 
 // Project activity feed (read-only / immutable via API)

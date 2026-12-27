@@ -4,6 +4,7 @@ import type { ActivityLogDTO } from '../services/activityService';
 import type { BlockerDTO } from '../services/blockerService';
 import type { TaskCommentDTO } from '../services/commentService';
 import type { NotificationDTO } from '../services/notificationService';
+import type { StandupEntryDTO } from '../services/standupService';
 import type { TaskDTO } from '../services/taskService';
 import type { ProjectDTO } from '../services/workspaceService';
 import { removePresence } from './presenceStore';
@@ -32,7 +33,9 @@ export type RealtimeEventName =
   | 'dependency:updated'
   | 'blocker:created'
   | 'blocker:updated'
-  | 'blocker:resolved';
+  | 'blocker:resolved'
+  | 'standup:submitted'
+  | 'standup:updated';
 
 let ioInstance: Server | null = null;
 
@@ -265,6 +268,19 @@ export function emitBlockerEvent(
   for (const uid of uniqueIds) {
     ioInstance.to(userRoom(uid)).emit(eventName, envelope);
   }
+}
+
+export function emitStandupEvent(
+  eventName: 'standup:submitted' | 'standup:updated',
+  workspaceId: string,
+  actorId: string,
+  entry: StandupEntryDTO
+): void {
+  if (!ioInstance) return;
+  ioInstance.to(workspaceRoom(workspaceId)).emit(
+    eventName,
+    buildEnvelope({ workspaceId, actorId, data: { entry } })
+  );
 }
 
 /**

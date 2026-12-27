@@ -37,6 +37,7 @@ export interface WorkspaceSummary {
   name: string;
   slug: string;
   description: string;
+  timezone?: string;
   ownerId: string;
   role: WorkspaceRole;
   plan: PlanTier;
@@ -317,6 +318,50 @@ export interface WorkloadOverview {
   generatedAt: string;
 }
 
+export interface StandupUser {
+  id: string | null;
+  name: string;
+  jobTitle: string;
+  avatarColor: string;
+  role?: WorkspaceRole;
+}
+
+export interface StandupEntry {
+  id: string;
+  workspaceId: string;
+  standupDate: string;
+  timezone: string;
+  yesterday: string;
+  today: string;
+  blockers: string;
+  author: StandupUser;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StandupDashboard {
+  date: string;
+  todayDate: string;
+  timezone: string;
+  summary: {
+    totalMembers: number;
+    submittedCount: number;
+    missingCount: number;
+    blockerCount: number;
+  };
+  entries: StandupEntry[];
+  missingMembers: StandupUser[];
+  mySubmission: StandupEntry | null;
+}
+
+export interface StandupHistoryDay {
+  date: string;
+  timezone: string;
+  submittedCount: number;
+  blockerCount: number;
+  entries: StandupEntry[];
+}
+
 export type ActivityAction =
   | 'PROJECT_CREATED'
   | 'PROJECT_UPDATED'
@@ -360,7 +405,8 @@ export type NotificationType =
   | 'MENTION'
   | 'PROJECT_UPDATED'
   | 'BLOCKER_REPORTED'
-  | 'BLOCKER_RESOLVED';
+  | 'BLOCKER_RESOLVED'
+  | 'STANDUP_SUBMITTED';
 
 export interface NotificationItem {
   id: string;

@@ -40,6 +40,7 @@ const TYPE_PRIORITY: Record<NotificationType, number> = {
   TASK_ASSIGNED: 4,
   BLOCKER_RESOLVED: 3,
   COMMENT_ADDED: 3,
+  STANDUP_SUBMITTED: 2,
   TASK_UPDATED: 2,
   PROJECT_UPDATED: 1,
 };

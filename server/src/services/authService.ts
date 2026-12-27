@@ -5,6 +5,7 @@ import { Blocker } from '../models/Blocker';
 import { Invitation } from '../models/Invitation';
 import { Notification } from '../models/Notification';
 import { Project } from '../models/Project';
+import { StandupUpdate } from '../models/StandupUpdate';
 import { Subscription } from '../models/Subscription';
 import { Task } from '../models/Task';
 import { TaskComment } from '../models/TaskComment';
@@ -241,6 +242,7 @@ export async function deleteUserAccount(userId: string, password: string) {
 
   const ownedIds = ownedWorkspaces.map((ws) => ws._id);
   if (ownedIds.length > 0) {
+    await StandupUpdate.deleteMany({ workspaceId: { $in: ownedIds } });
     await Blocker.deleteMany({ workspaceId: { $in: ownedIds } });
     await TaskDependency.deleteMany({ workspaceId: { $in: ownedIds } });
     await TaskComment.deleteMany({ workspaceId: { $in: ownedIds } });

@@ -7,7 +7,8 @@ export type NotificationType =
   | 'MENTION'
   | 'PROJECT_UPDATED'
   | 'BLOCKER_REPORTED'
-  | 'BLOCKER_RESOLVED';
+  | 'BLOCKER_RESOLVED'
+  | 'STANDUP_SUBMITTED';
 
 export interface INotification extends Document {
   _id: mongoose.Types.ObjectId;
@@ -55,6 +56,7 @@ const notificationSchema = new Schema<INotification>(
         'PROJECT_UPDATED',
         'BLOCKER_REPORTED',
         'BLOCKER_RESOLVED',
+        'STANDUP_SUBMITTED',
       ],
       required: true,
     },

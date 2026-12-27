@@ -5,6 +5,7 @@ export interface IWorkspace extends Document {
   name: string;
   slug: string;
   description: string;
+  timezone: string;
   ownerId: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -32,6 +33,13 @@ const workspaceSchema = new Schema<IWorkspace>(
       trim: true,
       maxlength: 300,
       default: '',
+    },
+    timezone: {
+      type: String,
+      trim: true,
+      maxlength: 64,
+      default: 'UTC',
+      required: true,
     },
     ownerId: {
       type: Schema.Types.ObjectId,

@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { isValidIanaTimezone } from '../utils/timezone';
+
+const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1, 'Timezone is required.')
+  .max(64, 'Timezone identifier is too long.')
+  .refine(isValidIanaTimezone, 'Please provide a valid IANA timezone (e.g., UTC, Asia/Kolkata).');
 
 const optionalDateSchema = z
   .string()
@@ -19,6 +27,7 @@ export const createWorkspaceSchema = z.object({
     .max(300, 'Description must be at most 300 characters.')
     .optional()
     .default(''),
+  timezone: timezoneSchema.optional().default('UTC'),
 });
 
 export const updateWorkspaceSchema = z.object({
@@ -33,6 +42,7 @@ export const updateWorkspaceSchema = z.object({
     .max(300, 'Description must be at most 300 characters.')
     .optional()
     .default(''),
+  timezone: timezoneSchema.optional(),
 });
 
 export const createProjectSchema = z.object({

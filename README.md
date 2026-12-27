@@ -11,7 +11,7 @@ It focuses on three problems small teams hit every day:
 
 ---
 
-## Current Status: Phase 4 M1–M3 Complete (Dependencies, Blockers & Workload Balancer)
+## Current Status: Phase 4 M1–M4 Complete (Dependencies, Blockers, Workload & Standups)
 
 See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and remaining roadmap.
 
@@ -30,6 +30,7 @@ See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone histo
   - **M1 — Task Dependencies:** Same-project prerequisite/dependent graph serialized with MongoDB snapshot transactions (`withProjectDependencyTransaction`), cycle detection, `409 DEPENDENCY_BLOCKED` transition guard, and `Dependencies` tab in task modal.
   - **M2 — Blocker Detection:** Manual impediment records with severity, immutable resolved history, atomic resolution, `409 TASK_BLOCKED` completion guard (serialized with `createBlocker` via `runSnapshotTransaction`), `Blockers` tab, Kanban badges/filter, and workspace `/app/blockers` page.
   - **M3 — Smart Workload Balancer (`/app/workload`):** Deterministic, explainable rule-based scoring over active (non-`DONE`) tasks: priority (`LOW=1`, `MEDIUM=2`, `HIGH=3`, `URGENT=4`) + status (`TODO=0`, `IN_PROGRESS=+1`, `REVIEW=+0.5`) + UTC deadline urgency (overdue `+2`, due ≤3 days `+1`) + open blocker (`+1.5`). Classifies members as `OVERLOADED` (≥8 pts or ≥6 pts and ≥avg+3), `BALANCED`, or `UNDERUTILIZED` (≤max(2, avg−3)). Deprioritizes blocker- and dependency-blocked tasks in recommendations (with clear prerequisite explanations) and omits member emails from the workload DTO. Confirmed reassignments run inside a MongoDB snapshot transaction (`POST /api/workspaces/:workspaceId/workload/reassign`, mandatory `expectedUpdatedAt`, atomic `project.memberIds` `$addToSet`, `409 REASSIGN_CONFLICT`).
+  - **M4 — Async Daily Standups (`/app/standups`):** Workspace IANA `timezone` setting (`OWNER`/`ADMIN` configurable in Settings), timezone snapshot per submission, unique `{ workspaceId, userId, standupDate }` index (one entry per member per local calendar day, even concurrently), strict author-only & today-only editing (`403 STANDUP_EDIT_FORBIDDEN`, `409 STANDUP_NOT_EDITABLE`), missing-members tracking, history pagination, `STANDUP_SUBMITTED` notifications, and live `standup:submitted` / `standup:updated` Socket.IO updates.
 
 ---
 
@@ -172,8 +173,8 @@ npm --prefix client run test
 ```
 
 Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` for backend and mocked Socket.IO/REST for frontend):
-- **Backend:** `typecheck` PASS · `build` PASS · **`9` test files, `51/51` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4).
-- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 510.90 kB / 143.62 kB gzip) · **`8` test files, `29/29` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3).
+- **Backend:** `typecheck` PASS · `build` PASS · **`10` test files, `54/54` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3).
+- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 526.13 kB / 146.61 kB gzip) · **`9` test files, `31/31` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2).
 
 ---
 
@@ -212,6 +213,10 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 | `GET` | `/api/workspaces/:workspaceId/projects/:projectId/activity` | Authorized | Read-only paginated project activity feed |
 | `GET` | `/api/workspaces/:workspaceId/workload` | Member | Deterministic workload overview & recommendations (scoped to authorized active projects) |
 | `POST` | `/api/workspaces/:workspaceId/workload/reassign` | Authorized | Explicitly confirmed reassignment with optimistic concurrency (`409 REASSIGN_CONFLICT`) |
+| `GET` | `/api/workspaces/:workspaceId/standups` | Member | Standup dashboard for workspace local date (`?date=YYYY-MM-DD`) + missing members |
+| `GET` | `/api/workspaces/:workspaceId/standups/history` | Member | Cursor-paginated previous daily standup history |
+| `POST` | `/api/workspaces/:workspaceId/standups` | Member | Submit today's standup (unique per member/workspace/local date) |
+| `PATCH` | `/api/workspaces/:workspaceId/standups/:standupId` | Author | Edit own today's standup (`403` for others, `409` for past dates) |
 
 ---
 
@@ -235,4 +240,4 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 ## Known Limitations
 - **Email delivery:** Password reset and invitation links use the dev console logger in `server/src/services/emailService.ts`; configure SMTP / Resend before sending real emails in production.
 - **Single-instance presence:** Requires Redis adapter/store before running multiple backend instances.
-- **Upcoming phases:** Deadline Risk Alerts, Async Daily Standups, and Team Decision Log (remaining Phase 4); Billing & Entitlement UI (Phase 5); Calendar, Analytics, and Deployment configs (Phase 6).
+- **Upcoming phases:** Deadline Risk Alerts and Team Decision Log (remaining Phase 4); Billing & Entitlement UI (Phase 5); Calendar, Analytics, and Deployment configs (Phase 6).
