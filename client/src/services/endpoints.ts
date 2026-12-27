@@ -1,5 +1,7 @@
 import type {
   ActivityLogItem,
+  BillingCycle,
+  BillingOverview,
   BlockerItem,
   BlockerSeverity,
   BlockerStatus,
@@ -8,7 +10,9 @@ import type {
   InvitationPreview,
   InvitationRole,
   NotificationItem,
+  PlanCurrency,
   PlanDefinition,
+  PlanTier,
   Project,
   ProjectPriority,
   ProjectStatus,
@@ -566,6 +570,101 @@ export const notificationApi = {
     return apiRequest<{ modifiedCount: number; unreadCount: number }>(
       '/notifications/read-all',
       { method: 'PATCH', body: workspaceId ? { workspaceId } : {} }
+    );
+  },
+};
+
+export const billingApi = {
+  getOverview(workspaceId: string) {
+    return apiRequest<{ billing: BillingOverview }>(`/workspaces/${workspaceId}/billing`);
+  },
+  createCheckout(
+    workspaceId: string,
+    input: { plan: 'PRO' | 'TEAM'; billingCycle: BillingCycle; currency: PlanCurrency }
+  ) {
+    return apiRequest<{
+      checkout: {
+        provider: 'demo' | 'razorpay';
+        mode: 'demo' | 'test' | 'live';
+        isDemo: boolean;
+        orderId: string;
+        amountMinor: number;
+        currency: PlanCurrency;
+        keyId?: string;
+        receipt: string;
+      };
+    }>(`/workspaces/${workspaceId}/billing/checkout`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  demoChange(workspaceId: string, input: { plan: PlanTier; billingCycle: BillingCycle }) {
+    return apiRequest<{ billing: BillingOverview }>(
+      `/workspaces/${workspaceId}/billing/demo-change`,
+      {
+        method: 'POST',
+        body: { ...input, confirmDemo: true },
+      }
+    );
+  },
+  verifyPayment(
+    workspaceId: string,
+    input: {
+      plan: 'PRO' | 'TEAM';
+      billingCycle: BillingCycle;
+      orderId: string;
+      paymentId: string;
+      signature: string;
+    }
+  ) {
+    return apiRequest<{ billing: BillingOverview }>(
+      `/workspaces/${workspaceId}/billing/verify`,
+      {
+        method: 'POST',
+        body: input,
+      }
+    );
+  },
+  cancel(workspaceId: string, immediate = false) {
+    return apiRequest<{ billing: BillingOverview }>(
+      `/workspaces/${workspaceId}/billing/cancel`,
+      {
+        method: 'POST',
+        body: { immediate },
+      }
+    );
+  },
+  reactivate(workspaceId: string) {
+    return apiRequest<{ billing: BillingOverview }>(
+      `/workspaces/${workspaceId}/billing/reactivate`,
+      { method: 'POST' }
+    );
+  },
+  downgrade(
+    workspaceId: string,
+    input: { targetPlan: 'FREE' | 'PRO'; billingCycle?: BillingCycle }
+  ) {
+    return apiRequest<{ billing: BillingOverview }>(
+      `/workspaces/${workspaceId}/billing/downgrade`,
+      {
+        method: 'POST',
+        body: input,
+      }
+    );
+  },
+  exportWorkload(workspaceId: string) {
+    return apiRequest<{ export: Record<string, unknown> }>(
+      `/workspaces/${workspaceId}/workload/insights-export`
+    );
+  },
+  exportStandups(workspaceId: string) {
+    return apiRequest<{ export: Record<string, unknown> }>(
+      `/workspaces/${workspaceId}/standups/export`
+    );
+  },
+  exportAudit(workspaceId: string) {
+    return apiRequest<{ export: Record<string, unknown> }>(
+      `/workspaces/${workspaceId}/billing/audit-export`
     );
   },
 };

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as activityController from '../controllers/activityController';
+import * as billingController from '../controllers/billingController';
 import * as blockerController from '../controllers/blockerController';
 import * as commentController from '../controllers/commentController';
 import * as dependencyController from '../controllers/dependencyController';
@@ -12,6 +13,14 @@ import * as workspaceController from '../controllers/workspaceController';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceMember } from '../middleware/requireWorkspaceMember';
 import { validateBody, validateQuery } from '../middleware/validateRequest';
+import { requireEntitlement } from '../services/entitlementService';
+import {
+  cancelSubscriptionSchema,
+  createCheckoutSchema,
+  demoPlanChangeSchema,
+  downgradePlanSchema,
+  verifyRazorpayPaymentSchema,
+} from '../validators/billingValidators';
 import {
   createBlockerSchema,
   projectBlockersQuerySchema,
@@ -299,6 +308,73 @@ router.post(
   requireWorkspaceMember(),
   validateBody(riskNotifySchema),
   m5Controller.notifyRisks
+);
+
+// Billing, subscriptions & entitlements (mutations strictly OWNER-only)
+router.get(
+  '/:workspaceId/billing',
+  requireWorkspaceMember(),
+  billingController.getBilling
+);
+router.get(
+  '/:workspaceId/billing/entitlements',
+  requireWorkspaceMember(),
+  billingController.getEntitlements
+);
+router.post(
+  '/:workspaceId/billing/checkout',
+  requireWorkspaceMember(['OWNER']),
+  validateBody(createCheckoutSchema),
+  billingController.postCheckout
+);
+router.post(
+  '/:workspaceId/billing/demo-change',
+  requireWorkspaceMember(['OWNER']),
+  validateBody(demoPlanChangeSchema),
+  billingController.postDemoChange
+);
+router.post(
+  '/:workspaceId/billing/verify',
+  requireWorkspaceMember(['OWNER']),
+  validateBody(verifyRazorpayPaymentSchema),
+  billingController.postVerifyPayment
+);
+router.post(
+  '/:workspaceId/billing/cancel',
+  requireWorkspaceMember(['OWNER']),
+  validateBody(cancelSubscriptionSchema),
+  billingController.postCancel
+);
+router.post(
+  '/:workspaceId/billing/reactivate',
+  requireWorkspaceMember(['OWNER']),
+  billingController.postReactivate
+);
+router.post(
+  '/:workspaceId/billing/downgrade',
+  requireWorkspaceMember(['OWNER']),
+  validateBody(downgradePlanSchema),
+  billingController.postDowngrade
+);
+
+// Entitlement-gated exports (strictly enforced server-side)
+router.get(
+  '/:workspaceId/workload/insights-export',
+  requireWorkspaceMember(),
+  requireEntitlement('advancedAnalyticsExport'),
+  billingController.getWorkloadExport
+);
+router.get(
+  '/:workspaceId/standups/export',
+  requireWorkspaceMember(),
+  requireEntitlement('customRetentionHistory'),
+  billingController.getStandupExport
+);
+router.get(
+  '/:workspaceId/billing/audit-export',
+  requireWorkspaceMember(['OWNER', 'ADMIN']),
+  requireEntitlement('auditExport'),
+  billingController.getAuditExport
 );
 
 // Project activity feed (read-only / immutable via API)

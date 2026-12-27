@@ -11,7 +11,7 @@ It focuses on three problems small teams hit every day:
 
 ---
 
-## Current Status: Phase 4 Complete (Dependencies, Blockers, Workload, Standups, Decisions & Risks)
+## Current Status: Phase 5 Complete (Billing, Subscriptions, Entitlements & Razorpay Boundary)
 
 See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and remaining roadmap.
 
@@ -32,6 +32,13 @@ See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone histo
   - **M3 — Smart Workload Balancer (`/app/workload`):** Deterministic, explainable rule-based scoring over active (non-`DONE`) tasks: priority (`LOW=1`, `MEDIUM=2`, `HIGH=3`, `URGENT=4`) + status (`TODO=0`, `IN_PROGRESS=+1`, `REVIEW=+0.5`) + UTC deadline urgency (overdue `+2`, due ≤3 days `+1`) + open blocker (`+1.5`). Classifies members as `OVERLOADED` (≥8 pts or ≥6 pts and ≥avg+3), `BALANCED`, or `UNDERUTILIZED` (≤max(2, avg−3)). Deprioritizes blocker- and dependency-blocked tasks in recommendations (with clear prerequisite explanations) and omits member emails from the workload DTO. Confirmed reassignments run inside a MongoDB snapshot transaction (`POST /api/workspaces/:workspaceId/workload/reassign`, mandatory `expectedUpdatedAt`, atomic `project.memberIds` `$addToSet`, `409 REASSIGN_CONFLICT`).
   - **M4 — Async Daily Standups (`/app/standups`):** Workspace IANA `timezone` setting (`OWNER`/`ADMIN` configurable in Settings), timezone snapshot per submission, unique `{ workspaceId, userId, standupDate }` index (one entry per member per local calendar day, even concurrently), strict author-only & today-only editing (`403 STANDUP_EDIT_FORBIDDEN`, `409 STANDUP_NOT_EDITABLE`), missing-members tracking, history pagination, `STANDUP_SUBMITTED` notifications, and live `standup:submitted` / `standup:updated` Socket.IO updates.
   - **M5 — Team Decision Log & Deadline Risk Detection (`/app/decisions`, `/app/risks`):** Workspace- or project-scoped decisions with immutable `revisions[]` history, mandatory `expectedVersion` optimistic locking inside `runSnapshotTransaction` (`409 DECISION_VERSION_CONFLICT`), `DECISION_RECORDED` notifications, and authorized `decision:*` live updates. Deterministic workspace-timezone-aware deadline risk engine scoring overdue, due-soon, blockers, dependencies, and priority into `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` with explainable reasons and idempotent `POST /risks/notify` alerts.
+- **Phase 5 — Billing, Subscriptions & Monetization (`/app/billing`):**
+  - Centralized plan catalog & entitlement flags in `server/src/config/plans.ts` (`FREE`, `PRO`, `TEAM`) with INR & USD monthly/annual pricing.
+  - Lifecycle-aware subscription resolution (`server/src/services/entitlementService.ts`): `expired`, `canceled` past period end, and `past_due` past the 7-day grace period gracefully fall back to `FREE` limits while preserving all user data.
+  - Dynamic server-side quota checks in `workspaceService.ts` and `memberService.ts` (atomic `withUserWorkspaceQuotaLock` / `withWorkspaceQuotaLock`) plus backend-enforced `requireEntitlement(...)` guards on Pro/Team export endpoints.
+  - Provider-independent payment boundary (`server/src/services/paymentProvider.ts`) supporting **Razorpay** (built-in `crypto` HMAC-SHA256 payment & raw-body webhook signature verification with `timingSafeEqual`, zero paid SDK dependencies) and an explicitly labelled **`DEMO MODE`** dev/test provider (automatically disabled when `NODE_ENV=production` unless `BILLING_DEMO_MODE=true`).
+  - Immutable `BillingEvent` ledger with unique sparse `providerEventId` index guaranteeing idempotent webhook processing even under concurrent retries.
+  - Responsive `/app/billing` dashboard with `DEMO MODE` banner, usage meters, limit-reached warnings, monthly/annual & INR/USD plan comparison, `OWNER`-only upgrade/downgrade/cancel/reactivate modals, plan-gated export buttons, and billing history table.
 
 ---
 
@@ -131,7 +138,32 @@ COOKIE_NAME=synczone_token
 CLIENT_URL=http://localhost:5173
 BCRYPT_SALT_ROUNDS=12
 PASSWORD_RESET_EXPIRES_MINUTES=15
+
+# Phase 5 Billing (optional in local dev)
+# Demo billing is automatically disabled in production unless explicitly set to true.
+BILLING_DEMO_MODE=true
+# Razorpay credentials (leave empty in dev; use rzp_test_ for test mode, rzp_live_ for production)
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
 ```
+
+### Subscription Plans & Entitlement Matrix (`server/src/config/plans.ts`)
+
+| Plan | Price (INR) | Price (USD) | Owned Workspaces | Members / Workspace | Active Projects | Key Backend-Gated Entitlements |
+|---|---|---|---|---|---|---|
+| **FREE** | ₹0 | $0 | 1 | 5 | 3 | Core Kanban, comments, real-time, core Phase 4 collaboration views |
+| **PRO** | ₹999/mo (₹749/mo annual) | $12/mo ($9/mo annual) | 5 | 20 | 15 | + Workload insights export, Standup history export, Priority support |
+| **TEAM** | ₹1,999/mo (₹1,599/mo annual) | $24/mo ($19/mo annual) | 20 | 100 | 100 | + All Pro features, Advanced team controls, Billing & audit log export |
+
+> **Compatibility note:** Core Phase 1–4 collaboration workflows remain usable on `FREE` within quota limits so existing teams and regression tests keep working. Advanced exports, extended history, priority support, and team audit controls are strictly enforced server-side via `requireEntitlement(...)` (`403 PLAN_UPGRADE_REQUIRED`).
+
+### Production Razorpay Setup
+1. Create a Razorpay account and generate API keys (`rzp_test_` for staging, `rzp_live_` for production).
+2. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in your production server environment — never commit secrets.
+3. Set `BILLING_DEMO_MODE=false` (it is also disabled automatically when `NODE_ENV=production`).
+4. Register webhook URL `https://<your-api-domain>/api/billing/webhooks/razorpay` in Razorpay Dashboard for `payment.captured`, `order.paid`, `subscription.charged`, `payment.failed`, `subscription.cancelled`, `subscription.halted`, and `subscription.completed`.
+5. `server/src/app.ts` captures the raw JSON body specifically for `/api/billing/webhooks/` so `X-Razorpay-Signature` HMAC-SHA256 verification runs against exact received bytes.
 
 `client/.env` (optional overrides; defaults work with Vite's proxy):
 ```env
@@ -174,8 +206,8 @@ npm --prefix client run test
 ```
 
 Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` for backend and mocked Socket.IO/REST for frontend):
-- **Backend:** `typecheck` PASS · `build` PASS · **`11` test files, `57/57` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3, `m5`: 3).
-- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 550.18 kB / 151.05 kB gzip) · **`10` test files, `33/33` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2, `phase4-m5`: 2).
+- **Backend:** `typecheck` PASS · `build` PASS · **`12` test files, `66/66` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3, `m5`: 3, `billing`: 9).
+- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 574.84 kB / 156.27 kB gzip) · **`11` test files, `35/35` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2, `phase4-m5`: 2, `phase5`: 2).
 
 ---
 
@@ -222,6 +254,18 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 | `GET` / `PATCH` | `/api/workspaces/:workspaceId/decisions/:decisionId` | Authorized | View with revision history / edit with `expectedVersion` (`409 DECISION_VERSION_CONFLICT`) |
 | `GET` | `/api/workspaces/:workspaceId/risks` | Member | Deterministic timezone-aware deadline risk overview |
 | `POST` | `/api/workspaces/:workspaceId/risks/notify` | Member | Send deduplicated `DEADLINE_RISK` alerts for `CRITICAL`/`HIGH` tasks |
+| `GET` | `/api/workspaces/:workspaceId/billing` | Member | Billing overview, effective plan, usage meters, provider status & history |
+| `GET` | `/api/workspaces/:workspaceId/billing/entitlements` | Member | Resolved backend entitlements & usage snapshot |
+| `POST` | `/api/workspaces/:workspaceId/billing/checkout` | `OWNER` | Create Razorpay order or demo checkout intent |
+| `POST` | `/api/workspaces/:workspaceId/billing/demo-change` | `OWNER` | Explicit `DEMO MODE` plan transition (disabled in production by default) |
+| `POST` | `/api/workspaces/:workspaceId/billing/verify` | `OWNER` | Verify Razorpay payment HMAC signature + matching checkout order |
+| `POST` | `/api/workspaces/:workspaceId/billing/cancel` | `OWNER` | Cancel paid plan (period-end or immediate; preserves data) |
+| `POST` | `/api/workspaces/:workspaceId/billing/reactivate` | `OWNER` | Reactivate canceled subscription before period end |
+| `POST` | `/api/workspaces/:workspaceId/billing/downgrade` | `OWNER` | Downgrade plan while preserving existing data |
+| `GET` | `/api/workspaces/:workspaceId/workload/insights-export` | Member + `PRO` | Export workload insights (`403 PLAN_UPGRADE_REQUIRED` on Free) |
+| `GET` | `/api/workspaces/:workspaceId/standups/export` | Member + `PRO` | Export standup history (`403 PLAN_UPGRADE_REQUIRED` on Free) |
+| `GET` | `/api/workspaces/:workspaceId/billing/audit-export` | `OWNER`/`ADMIN` + `TEAM` | Export billing & activity audit log (`TEAM` only) |
+| `POST` | `/api/billing/webhooks/razorpay` | HMAC Signature | Raw-body verified, idempotent Razorpay webhook receiver |
 
 ---
 
@@ -245,4 +289,6 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 ## Known Limitations
 - **Email delivery:** Password reset and invitation links use the dev console logger in `server/src/services/emailService.ts`; configure SMTP / Resend before sending real emails in production.
 - **Single-instance presence:** Requires Redis adapter/store before running multiple backend instances.
-- **Upcoming phases:** Billing & Entitlement UI (Phase 5); Calendar, Analytics, code-splitting, and Deployment configs (Phase 6).
+- **Upcoming phases:** Calendar, Analytics (`recharts`), code-splitting, and Deployment configs (Phase 6).
+- **Live Razorpay payments:** Not activated in dev (requires merchant account credentials & webhook secret); demo mode is clearly labelled and automatically blocked in production (and whenever `rzp_live_` keys are present).
+- **Recurring Razorpay subscriptions disabled:** All recurring webhook events (`subscription.charged`, `subscription.cancelled`, `subscription.halted`, `subscription.completed`) strictly require a matching stored `providerSubscriptionId` (`400 SUBSCRIPTION_MISMATCH`). Until a genuine Razorpay Subscriptions creation flow stores `providerSubscriptionId`, recurring billing remains disabled and only order-based checkout is supported.

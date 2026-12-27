@@ -3,6 +3,23 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const optionalNonEmpty = z
+  .string()
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  });
+
+const optionalBoolean = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    return val === 'true' || val === '1';
+  });
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
@@ -13,6 +30,12 @@ const envSchema = z.object({
   CLIENT_URL: z.string().min(1).default('http://localhost:5173'),
   BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
   PASSWORD_RESET_EXPIRES_MINUTES: z.coerce.number().int().min(5).max(120).default(15),
+
+  // Optional Phase 5 billing & Razorpay configuration (never required to boot in dev)
+  BILLING_DEMO_MODE: optionalBoolean,
+  RAZORPAY_KEY_ID: optionalNonEmpty,
+  RAZORPAY_KEY_SECRET: optionalNonEmpty,
+  RAZORPAY_WEBHOOK_SECRET: optionalNonEmpty,
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

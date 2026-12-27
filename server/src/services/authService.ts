@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { getAllowedOrigins, getEnv } from '../config/env';
 import { ActivityLog } from '../models/ActivityLog';
+import { BillingEvent } from '../models/BillingEvent';
 import { Blocker } from '../models/Blocker';
 import { Decision } from '../models/Decision';
 import { Invitation } from '../models/Invitation';
@@ -253,6 +254,7 @@ export async function deleteUserAccount(userId: string, password: string) {
     await Task.deleteMany({ workspaceId: { $in: ownedIds } });
     await Invitation.deleteMany({ workspaceId: { $in: ownedIds } });
     await Project.deleteMany({ workspaceId: { $in: ownedIds } });
+    await BillingEvent.deleteMany({ workspaceId: { $in: ownedIds } });
     await Subscription.deleteMany({ workspaceId: { $in: ownedIds } });
     await WorkspaceMember.deleteMany({ workspaceId: { $in: ownedIds } });
     await Workspace.deleteMany({ _id: { $in: ownedIds } });

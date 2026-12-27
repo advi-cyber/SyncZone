@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  CreditCard,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
   { to: '/app/workload', label: 'Workload', icon: Scale, end: false },
   { to: '/app/blockers', label: 'Blockers', icon: ShieldAlert, end: false },
   { to: '/app/team', label: 'Team', icon: Users, end: false },
+  { to: '/app/billing', label: 'Billing', icon: CreditCard, end: false },
   { to: '/app/settings', label: 'Settings', icon: Settings, end: false },
 ];
 
@@ -209,19 +211,6 @@ export function AppShell() {
           );
         })}
 
-        {(!collapsed || isMobile) && (
-          <div className="pt-5">
-            <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Upcoming Phases
-            </p>
-            <div className="space-y-1 px-2.5 text-xs text-slate-400">
-              <p className="flex items-center justify-between py-1">
-                <span>Billing & Plans</span>
-                <span className="text-[10px]">Ph 5</span>
-              </p>
-            </div>
-          </div>
-        )}
       </nav>
 
       {/* Footer status */}
@@ -229,10 +218,10 @@ export function AppShell() {
         <div className="border-t border-slate-200/80 p-3">
           <div className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-700">Phase 4 Complete</span>
+              <span className="text-[11px] font-semibold text-slate-700">Phase 5 Active</span>
               <Badge variant="emerald">Live</Badge>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">All Collaboration Tools Active</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Billing & Subscriptions Enabled</p>
           </div>
         </div>
       )}

@@ -13,6 +13,7 @@ import { AppError } from '../utils/AppError';
 import { withWorkspaceQuotaLock } from '../utils/quotaLock';
 import { generateSecureToken, hashToken } from '../utils/tokens';
 import { sendWorkspaceInvitationEmail } from './emailService';
+import { resolveEffectiveSubscription } from './entitlementService';
 
 const INVITATION_TTL_DAYS = 7;
 const INVITATION_TTL_MS = INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000;
@@ -267,8 +268,9 @@ export async function createWorkspaceInvitation(
       }),
     ]);
 
-    const plan: PlanTier = subscription?.plan ?? 'FREE';
-    const maxMembers = PLANS[plan].limits.maxMembersPerWorkspace;
+    const effective = resolveEffectiveSubscription(subscription, now);
+    const plan: PlanTier = effective.effectivePlan;
+    const maxMembers = effective.limits.maxMembersPerWorkspace;
 
     if (currentMemberCount + pendingInviteCount >= maxMembers) {
       throw new AppError(
@@ -476,8 +478,9 @@ export async function acceptWorkspaceInvitation(
       WorkspaceMember.countDocuments({ workspaceId }),
     ]);
 
-    const plan: PlanTier = subscription?.plan ?? 'FREE';
-    const maxMembers = PLANS[plan].limits.maxMembersPerWorkspace;
+    const effective = resolveEffectiveSubscription(subscription, now);
+    const plan: PlanTier = effective.effectivePlan;
+    const maxMembers = effective.limits.maxMembersPerWorkspace;
 
     if (currentMemberCount >= maxMembers) {
       throw new AppError(

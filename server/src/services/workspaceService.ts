@@ -15,6 +15,10 @@ import {
 } from '../socket/emitter';
 import { AppError } from '../utils/AppError';
 import { withUserWorkspaceQuotaLock, withWorkspaceQuotaLock } from '../utils/quotaLock';
+import {
+  getOwnerMaxWorkspacesLimit,
+  resolveEffectiveSubscription,
+} from './entitlementService';
 
 function generateWorkspaceSlug(name: string): string {
   const base = name
@@ -181,11 +185,13 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
   const subMap = new Map(subscriptions.map((s) => [s.workspaceId.toString(), s]));
   const memberCountMap = new Map(memberCounts.map((c) => [c._id.toString(), c.count]));
   const projectCountMap = new Map(projectCounts.map((c) => [c._id.toString(), c.count]));
+  const now = new Date();
 
   return workspaces.map((ws) => {
     const id = ws._id.toString();
     const sub = subMap.get(id);
-    const plan: PlanTier = sub?.plan ?? 'FREE';
+    const effective = resolveEffectiveSubscription(sub ?? null, now);
+    const plan: PlanTier = effective.effectivePlan;
     return {
       id,
       name: ws.name,
@@ -195,10 +201,10 @@ export async function listUserWorkspaces(userId: string): Promise<WorkspaceSumma
       ownerId: ws.ownerId.toString(),
       role: roleMap.get(id) ?? 'MEMBER',
       plan,
-      subscriptionStatus: sub?.status ?? 'active',
+      subscriptionStatus: effective.effectiveStatus,
       memberCount: memberCountMap.get(id) ?? 1,
       activeProjectCount: projectCountMap.get(id) ?? 0,
-      limits: PLANS[plan].limits,
+      limits: effective.limits,
       createdAt: ws.createdAt,
       updatedAt: ws.updatedAt,
     };
@@ -210,12 +216,12 @@ export async function createWorkspace(
   input: { name: string; description?: string; timezone?: string }
 ): Promise<WorkspaceSummaryDTO> {
   return withUserWorkspaceQuotaLock(userId, async () => {
-    // Enforce the Free plan workspace limit until higher plans are enabled in Phase 5.
-    const ownedCount = await Workspace.countDocuments({ ownerId: userId });
-    const maxWorkspaces = PLANS.FREE.limits.maxWorkspaces;
-    if (ownedCount >= maxWorkspaces) {
+    // Enforce the owner's highest effective workspace quota across owned workspaces.
+    const { plan: ownerPlan, maxWorkspaces, ownedWorkspaceCount } =
+      await getOwnerMaxWorkspacesLimit(userId);
+    if (ownedWorkspaceCount >= maxWorkspaces) {
       throw new AppError(
-        `Your current Free plan allows up to ${maxWorkspaces} owned workspace. Plan upgrades will be available in Billing.`,
+        `Your current ${PLANS[ownerPlan].name} plan allows up to ${maxWorkspaces} owned workspace${maxWorkspaces === 1 ? '' : 's'}. Upgrade in Billing to create more.`,
         403,
         'PLAN_LIMIT_REACHED'
       );
@@ -374,8 +380,9 @@ export async function createWorkspaceProject(
       Project.countDocuments({ workspaceId, status: 'ACTIVE' }),
     ]);
 
-    const plan: PlanTier = subscription?.plan ?? 'FREE';
-    const maxActiveProjects = PLANS[plan].limits.maxActiveProjects;
+    const effective = resolveEffectiveSubscription(subscription);
+    const plan: PlanTier = effective.effectivePlan;
+    const maxActiveProjects = effective.limits.maxActiveProjects;
 
     if (activeCount >= maxActiveProjects) {
       throw new AppError(
@@ -504,8 +511,9 @@ export async function updateWorkspaceProject(
         Subscription.findOne({ workspaceId }).lean(),
         Project.countDocuments({ workspaceId, status: 'ACTIVE' }),
       ]);
-      const plan: PlanTier = subscription?.plan ?? 'FREE';
-      const maxActiveProjects = PLANS[plan].limits.maxActiveProjects;
+      const effective = resolveEffectiveSubscription(subscription);
+      const plan: PlanTier = effective.effectivePlan;
+      const maxActiveProjects = effective.limits.maxActiveProjects;
 
       if (activeCount >= maxActiveProjects) {
         throw new AppError(

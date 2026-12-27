@@ -1,17 +1,30 @@
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
-import type { PlanTier } from '../config/plans';
+import type { BillingCycle, PlanCurrency, PlanTier } from '../config/plans';
 
-export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled';
+export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'expired';
+export type SubscriptionProvider = 'none' | 'demo' | 'stripe' | 'razorpay';
 
 export interface ISubscription extends Document {
   _id: mongoose.Types.ObjectId;
   workspaceId: mongoose.Types.ObjectId;
   plan: PlanTier;
   status: SubscriptionStatus;
-  billingCycle: 'monthly' | 'annual';
-  provider: 'none' | 'demo' | 'stripe' | 'razorpay';
+  billingCycle: BillingCycle;
+  provider: SubscriptionProvider;
+  providerCustomerId: string | null;
+  providerSubscriptionId: string | null;
+  providerOrderId: string | null;
   currentPeriodStart: Date;
   currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  cancelledAt: Date | null;
+  gracePeriodEndsAt: Date | null;
+  planVersion: number;
+  lastPaymentAt: Date | null;
+  lastPaymentAmount: number | null; // minor currency units (paise/cents)
+  lastPaymentCurrency: PlanCurrency | null;
+  lastProviderEventAt: Date | null;
+  isDemo: boolean;
   quotaLockUntil: Date | null;
   quotaLockToken: string | null;
   createdAt: Date;
@@ -35,7 +48,7 @@ const subscriptionSchema = new Schema<ISubscription>(
     },
     status: {
       type: String,
-      enum: ['active', 'trialing', 'past_due', 'canceled'],
+      enum: ['active', 'trialing', 'past_due', 'canceled', 'expired'],
       default: 'active',
       required: true,
     },
@@ -49,6 +62,21 @@ const subscriptionSchema = new Schema<ISubscription>(
       enum: ['none', 'demo', 'stripe', 'razorpay'],
       default: 'none',
     },
+    providerCustomerId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    providerSubscriptionId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    providerOrderId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
     currentPeriodStart: {
       type: Date,
       default: Date.now,
@@ -57,7 +85,46 @@ const subscriptionSchema = new Schema<ISubscription>(
       type: Date,
       default: null,
     },
-    // Short-lived lease used for concurrency-safe quota enforcement without requiring transactions.
+    cancelAtPeriodEnd: {
+      type: Boolean,
+      default: false,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    gracePeriodEndsAt: {
+      type: Date,
+      default: null,
+    },
+    planVersion: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    lastPaymentAt: {
+      type: Date,
+      default: null,
+    },
+    lastPaymentAmount: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+    lastPaymentCurrency: {
+      type: String,
+      enum: ['INR', 'USD', null],
+      default: null,
+    },
+    lastProviderEventAt: {
+      type: Date,
+      default: null,
+    },
+    isDemo: {
+      type: Boolean,
+      default: false,
+    },
+    // Short-lived lease used for concurrency-safe quota enforcement.
     quotaLockUntil: {
       type: Date,
       default: null,

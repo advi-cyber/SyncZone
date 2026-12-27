@@ -14,6 +14,23 @@ export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 export type InvitationRole = 'ADMIN' | 'MEMBER';
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
 export type PlanTier = 'FREE' | 'PRO' | 'TEAM';
+export type BillingCycle = 'monthly' | 'annual';
+export type PlanCurrency = 'INR' | 'USD';
+
+export interface PlanEntitlements {
+  coreKanban: boolean;
+  taskDependencies: boolean;
+  blockerDetection: boolean;
+  workloadBalancer: boolean;
+  asyncStandups: boolean;
+  decisionLog: boolean;
+  deadlineRisks: boolean;
+  customRetentionHistory: boolean;
+  advancedAnalyticsExport: boolean;
+  prioritySupport: boolean;
+  advancedTeamControls: boolean;
+  auditExport: boolean;
+}
 
 export interface PlanLimits {
   maxWorkspaces: number;
@@ -27,9 +44,77 @@ export interface PlanDefinition {
   tagline: string;
   monthlyPriceUSD: number;
   annualPriceUSD: number;
+  monthlyPriceINR?: number;
+  annualPriceINR?: number;
   limits: PlanLimits;
+  entitlements?: PlanEntitlements;
   features: string[];
   highlighted?: boolean;
+}
+
+export interface BillingUsage {
+  ownedWorkspaces: number;
+  maxWorkspaces: number;
+  members: number;
+  pendingInvitations: number;
+  reservedSeats: number;
+  maxMembersPerWorkspace: number;
+  activeProjects: number;
+  archivedProjects: number;
+  maxActiveProjects: number;
+}
+
+export interface BillingHistoryEvent {
+  id: string;
+  eventType: string;
+  provider: string;
+  plan: PlanTier;
+  previousPlan: PlanTier | null;
+  billingCycle: BillingCycle;
+  amount: number;
+  currency: PlanCurrency;
+  status: string;
+  isDemo: boolean;
+  summary: string;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export interface BillingOverview {
+  workspaceId: string;
+  workspaceName: string;
+  subscription: {
+    plan: PlanTier;
+    effectivePlan: PlanTier;
+    status: string;
+    effectiveStatus: string;
+    billingCycle: BillingCycle;
+    provider: string;
+    isDemo: boolean;
+    isDegradedToFree: boolean;
+    degradationReason: string | null;
+    currentPeriodStart: string;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    cancelledAt: string | null;
+    gracePeriodEndsAt: string | null;
+    planVersion: number;
+    lastPaymentAt: string | null;
+    lastPaymentAmount: number | null;
+    lastPaymentCurrency: PlanCurrency | null;
+  };
+  entitlements: PlanEntitlements;
+  usage: BillingUsage;
+  provider: {
+    activeProvider: 'demo' | 'razorpay' | 'none';
+    mode: 'demo' | 'test' | 'live' | 'unconfigured';
+    demoModeEnabled: boolean;
+    razorpayConfigured: boolean;
+    razorpayWebhookConfigured: boolean;
+    razorpayMode: 'test' | 'live' | 'unconfigured';
+  };
+  plans: PlanDefinition[];
+  history: BillingHistoryEvent[];
 }
 
 export interface WorkspaceSummary {

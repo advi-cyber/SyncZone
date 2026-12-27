@@ -1,14 +1,25 @@
 # SyncZone Development Progress
 
-Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
+Last updated: Phase 5 COMPLETE and verified
 
 ## Phase Roadmap
 - [x] **Phase 1: Foundation** — Setup, MongoDB Atlas config, Auth, Onboarding, Design System, Landing Page, Dashboard Shell, Settings
 - [x] **Phase 2: Core SaaS Functionality** — Member management, single-use hashed invitations, RBAC (`OWNER`/`ADMIN`/`MEMBER`), concurrency-safe quota locks, project edit/archive/restore, task CRUD, native HTML5 drag-and-drop Kanban board
 - [x] **Phase 3: Live Sync & Alerts** — Socket.IO auth & rooms, live task/project/comment/activity/notification sync, multi-tab presence, task comments with `@email` mentions, persistent notifications, read-only activity feed, security hardening, and documentation
 - [x] **Phase 4: Differentiating Features** — Task Dependencies (M1), Blocker Detection (M2), Smart Workload Balancer (M3), Async Daily Standups (M4), Team Decision Log & Deadline Risk Detection (M5)
-- [ ] **Phase 5: Monetization & SaaS Architecture** — Full entitlement service, usage dashboards, demo-mode billing adapter, provider boundary for Stripe/Razorpay webhooks
+- [x] **Phase 5: Monetization & SaaS Architecture** — Centralized plan/entitlement config, lifecycle resolution, usage dashboard (`/app/billing`), explicit demo-mode billing adapter, Razorpay HMAC-SHA256 payment & webhook boundary, immutable `BillingEvent` ledger
 - [ ] **Phase 6: Quality & Launch Readiness** — Calendar, Analytics (`recharts`), security audit, expanded test coverage, deployment configs & docs
+
+## Phase 5 Completed Deliverables
+- **Plans & Entitlements (`server/src/config/plans.ts`):** Extended `FREE` (1 ws / 5 members / 3 active projects), `PRO` (5 / 20 / 15), and `TEAM` (20 / 100 / 100) with INR & USD monthly/annual pricing, `PLAN_RANK`, `getPlanAmountMinor()`, `PAST_DUE_GRACE_DAYS = 7`, and explicit backend `entitlements` flags. Core Phase 1–4 collaboration workflows remain usable on `FREE` within quota limits; exports, extended history, priority support, and team audit controls are gated behind `PRO`/`TEAM`.
+- **Models (`Subscription.ts`, `BillingEvent.ts`):** Extended `Subscription` with `'expired'`, provider IDs, `cancelAtPeriodEnd`, `cancelledAt`, `gracePeriodEndsAt`, `planVersion`, `lastPayment*`, and `isDemo`. Created immutable `BillingEvent` ledger with unique sparse `providerEventId` index guaranteeing idempotent webhook/payment replay handling.
+- **Payment Provider Boundary (`server/src/services/paymentProvider.ts`):** Zero extra npm dependencies (Node built-in `crypto` + `fetch`). `RazorpayProvider` separates `rzp_test_` vs `rzp_live_` modes (blocks live keys outside production), verifies payment & raw-body webhook HMAC-SHA256 signatures via `timingSafeEqual`. `DemoBillingProvider` is clearly flagged `isDemo: true` and automatically disabled when `NODE_ENV=production` unless `BILLING_DEMO_MODE=true`.
+- **Lifecycle & Quota Enforcement (`entitlementService.ts`, `workspaceService.ts`, `memberService.ts`):** `resolveEffectiveSubscription` gracefully falls back to `FREE` limits on `expired`, `canceled` past period end, and `past_due` past grace period without deleting data. Updated `createWorkspace`, `createWorkspaceProject`, `updateWorkspaceProject` (restore), `createWorkspaceInvitation`, and `acceptWorkspaceInvitation` to enforce effective plan limits atomically via existing locks.
+- **API & Webhooks (`billingValidators.ts`, `billingService.ts`, `billingController.ts`, `billingRoutes.ts`, `app.ts`, `workspaceRoutes.ts`):** Added `/api/billing/webhooks/razorpay` (rawBody captured selectively in `express.json({ verify })`), workspace `/billing` endpoints (`OWNER`-only mutations), and server-gated export endpoints (`workload/insights-export`, `standups/export`, `billing/audit-export`). Updated `authService.deleteUserAccount` to clean up solo-workspace `BillingEvent` records.
+- **Frontend (`BillingPage.tsx`, `AppShell.tsx`, `App.tsx`, `endpoints.ts`, `types/index.ts`):** Built responsive `/app/billing` dashboard with `DEMO MODE` / test-mode banners, degraded/over-limit alerts, usage meters, monthly/annual & INR/USD plan comparison, `OWNER`-only upgrade/downgrade/cancel/reactivate confirmation modals, plan-gated export buttons, and immutable billing history table. Replaced `Billing & Plans · Ph 5` placeholder with live **Billing** nav link.
+- **Bug caught & fixed during verification:** TypeScript caught `e.authorId` instead of `e.userId` in `exportStandupHistory` and `{ projectId }` argument shape in `exportWorkloadInsights` (`billingService.ts`), plus `isOpen` prop on `Modal` (`BillingPage.tsx`). Added assertion in `server/tests/billing.test.ts` verifying populated standup export returns `authorName`.
+- **Tests:** Added `server/tests/billing.test.ts` (9 tests, including security audit hardening & recurring webhook regressions) and `client/src/test/phase5.test.tsx` (2 tests).
+- **Security Audit Hardening (#1–#7 + recurring webhooks):** Enforced strict positive integer amount, currency, and matching `CHECKOUT_CREATED` order/plan/cycle validation on Razorpay webhooks; unified cross-channel payment deduplication on `razorpay:payment:${paymentId}` across `/billing/verify`, `payment.captured`, `order.paid`, and `subscription.charged` plus `lastProviderEventAt` out-of-order rejection for stale `payment.failed` / `subscription.cancelled` / expiration webhooks; required matching stored `provider === 'razorpay'` + `providerSubscriptionId` (plus stored `plan`/`billingCycle`/`currency` and full amount on `subscription.charged`) on all recurring lifecycle events (`400 SUBSCRIPTION_MISMATCH`); restricted `reactivate` strictly to `canceled` within paid period (`409 PAST_DUE_REQUIRES_PAYMENT` on `past_due`); blocked paid-tier downgrades from `past_due`/`expired` without active paid period (`409 DOWNGRADE_REQUIRES_ACTIVE_SUBSCRIPTION`); disabled demo billing unconditionally when `rzp_live_` keys exist; restricted billing history & payment amounts to `OWNER`/`ADMIN`; added strict `/^[0-9a-f]+$/i` hex validation prior to `timingSafeEqual`.
 
 ## Phase 4 Completed Milestones
 - **Milestone 1 — Task Dependencies:**
@@ -64,7 +75,7 @@ Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
 ## Verified Automated Test & Build Results
 - **Backend typecheck (`npm --prefix server run typecheck`):** **PASS** (0 errors)
 - **Backend build (`npm --prefix server run build`):** **PASS**
-- **Backend tests (`npm --prefix server run test`):** **11 test files passed, 57/57 tests passed** (`8.68s`)
+- **Backend tests (`npm --prefix server run test`):** **12 test files passed, 66/66 tests passed** (`8.52s`)
   - `tests/auth.test.ts` (9/9)
   - `tests/workspace.test.ts` (2/2)
   - `tests/team.test.ts` (7/7)
@@ -76,9 +87,10 @@ Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
   - `tests/workload.test.ts` (4/4)
   - `tests/standups.test.ts` (3/3)
   - `tests/m5.test.ts` (3/3)
+  - `tests/billing.test.ts` (9/9)
 - **Frontend typecheck (`npm --prefix client run typecheck`):** **PASS** (0 errors)
-- **Frontend build (`npm --prefix client run build`):** **PASS** (`5.72s`, HTML 0.93 kB, CSS 46.40 kB / 8.28 kB gzip, JS 550.18 kB / 151.05 kB gzip)
-- **Frontend tests (`npm --prefix client run test`):** **10 test files passed, 33/33 tests passed** (`5.87s`)
+- **Frontend build (`npm --prefix client run build`):** **PASS** (`4.14s`, HTML 0.93 kB, CSS 48.13 kB / 8.54 kB gzip, JS 574.84 kB / 156.27 kB gzip)
+- **Frontend tests (`npm --prefix client run test`):** **11 test files passed, 35/35 tests passed** (`5.84s`)
   - `src/test/app.test.tsx` (3/3)
   - `src/test/phase2.test.tsx` (4/4)
   - `src/test/phase3-m4.test.tsx` (5/5)
@@ -89,6 +101,7 @@ Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
   - `src/test/phase4-m3.test.tsx` (3/3)
   - `src/test/phase4-m4.test.tsx` (2/2)
   - `src/test/phase4-m5.test.tsx` (2/2)
+  - `src/test/phase5.test.tsx` (2/2)
 
 ## Known Limitations & Remaining Manual Steps
 - **Replica set required for M1, M2 & M3 transactions:** `withProjectDependencyTransaction`, the `createBlocker` / `DONE` guard, and `applyWorkloadReassignment` (`runSnapshotTransaction`) require a MongoDB replica set (including MongoDB Atlas M0+). Standalone MongoDB deployments fail fast with `503 TRANSACTIONS_UNSUPPORTED` rather than falling back to an unsafe lock. `deleteProjectTask` remains non-transactional so unrelated test suites stay on standalone `MongoMemoryServer`.
@@ -101,6 +114,9 @@ Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
 - **Workload deadline timezone & chunk size:** Workload overdue/due-soon checks remain on UTC calendar days (`Standups` and `Deadline Risks` use the configured workspace IANA timezone). Vite reports a non-blocking >500 kB JS bundle notice (`550.18 kB` minified / `151.05 kB` gzip); route-level code splitting is recommended in Phase 6.
 - **Standup history missing members:** `missingMembers` reflects current `WorkspaceMember` records without an entry on the queried date (historical membership rosters are not snapshotted).
 - **Risk alerts trigger:** `POST /api/workspaces/:workspaceId/risks/notify` is triggered on demand (no background cron scheduler yet), deduplicated per task/level/day/recipient.
+- **Recurring Razorpay billing disabled:** `subscription.charged`, `subscription.cancelled`, `subscription.halted`, and `subscription.completed` strictly require a matching stored `providerSubscriptionId` (`400 SUBSCRIPTION_MISMATCH`). Recurring billing remains disabled until a genuine Razorpay Subscriptions creation flow persists `providerSubscriptionId`.
 
 ## Next Step
-- **Phase 5 — Monetization & SaaS Architecture:** Pricing page enhancements, entitlement service, usage dashboards, demo-mode billing adapter, and Stripe/Razorpay webhook boundary.
+- **Phase 6 — Quality & Launch Readiness:** Calendar, Analytics (`recharts`), route-level code splitting, security audit, deployment configs & final documentation.
+
+*(Note: Real Razorpay live payments remain unactivated pending merchant credentials & webhook secret; `DEMO MODE` is strictly dev/test-only unless `BILLING_DEMO_MODE=true` is explicitly set.)*

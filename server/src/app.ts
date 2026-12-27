@@ -6,6 +6,7 @@ import { getAllowedOrigins } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimiter';
 import authRoutes from './routes/authRoutes';
+import billingRoutes from './routes/billingRoutes';
 import healthRoutes from './routes/healthRoutes';
 import invitationRoutes from './routes/invitationRoutes';
 import notificationRoutes from './routes/notificationRoutes';
@@ -37,17 +38,29 @@ export function createApp() {
     })
   );
 
-  // Safe body parsing with explicit size limit
-  app.use(express.json({ limit: '1mb' }));
+  // Safe body parsing with explicit size limit.
+  // Capture rawBody ONLY for payment webhook routes so HMAC signature verification
+  // checks the exact bytes sent by Razorpay without retaining buffers on normal requests.
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify(req, _res, buf) {
+        if (req.url && req.url.startsWith('/api/billing/webhooks/')) {
+          (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
 
   // Baseline rate limiter across API routes
   app.use('/api', apiRateLimiter);
 
-  // Phase 1, Phase 2 & Phase 3 Milestone 2 REST routes
+  // Phase 1-5 REST routes
   app.use('/api/health', healthRoutes);
   app.use('/api/plans', planRoutes);
+  app.use('/api/billing', billingRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/invitations', invitationRoutes);
   app.use('/api/notifications', notificationRoutes);

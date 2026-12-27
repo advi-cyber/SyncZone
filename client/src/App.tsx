@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { ToastProvider } from './context/ToastContext';
 import { LandingPage } from './pages/LandingPage';
+import { BillingPage } from './pages/app/BillingPage';
 import { BlockersPage } from './pages/app/BlockersPage';
 import { DashboardPage } from './pages/app/DashboardPage';
 import { DecisionsPage } from './pages/app/DecisionsPage';
@@ -57,6 +58,7 @@ export function App() {
                 <Route path="workload" element={<WorkloadPage />} />
                 <Route path="blockers" element={<BlockersPage />} />
                 <Route path="team" element={<TeamPage />} />
+                <Route path="billing" element={<BillingPage />} />
                 <Route path="projects/:projectId" element={<ProjectBoardPage />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>
