@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { getAllowedOrigins, getEnv } from '../config/env';
 import { ActivityLog } from '../models/ActivityLog';
 import { Blocker } from '../models/Blocker';
+import { Decision } from '../models/Decision';
 import { Invitation } from '../models/Invitation';
 import { Notification } from '../models/Notification';
 import { Project } from '../models/Project';
@@ -242,6 +243,7 @@ export async function deleteUserAccount(userId: string, password: string) {
 
   const ownedIds = ownedWorkspaces.map((ws) => ws._id);
   if (ownedIds.length > 0) {
+    await Decision.deleteMany({ workspaceId: { $in: ownedIds } });
     await StandupUpdate.deleteMany({ workspaceId: { $in: ownedIds } });
     await Blocker.deleteMany({ workspaceId: { $in: ownedIds } });
     await TaskDependency.deleteMany({ workspaceId: { $in: ownedIds } });

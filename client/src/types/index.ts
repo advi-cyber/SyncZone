@@ -362,6 +362,103 @@ export interface StandupHistoryDay {
   entries: StandupEntry[];
 }
 
+export type DecisionStatus = 'ACTIVE' | 'SUPERSEDED';
+
+export interface DecisionUser {
+  id: string | null;
+  name: string;
+  avatarColor: string;
+}
+
+export interface DecisionRevision {
+  version: number;
+  title: string;
+  context: string;
+  optionsConsidered: string;
+  finalDecision: string;
+  reasoning: string;
+  status: DecisionStatus;
+  projectId: string | null;
+  projectName: string | null;
+  editedBy: DecisionUser;
+  editedAt: string;
+}
+
+export interface DecisionItem {
+  id: string;
+  workspaceId: string;
+  projectId: string | null;
+  projectName: string | null;
+  title: string;
+  context: string;
+  optionsConsidered: string;
+  finalDecision: string;
+  reasoning: string;
+  status: DecisionStatus;
+  version: number;
+  createdBy: DecisionUser;
+  updatedBy: DecisionUser;
+  revisionCount: number;
+  revisions?: DecisionRevision[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RiskLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+export interface RiskRules {
+  overdueBonus: number;
+  dueTodayBonus: number;
+  dueSoonBonus: number;
+  dueSoonWindowDays: number;
+  openBlockerBonus: number;
+  incompleteDependencyBonus: number;
+  urgentPriorityBonus: number;
+  highPriorityBonus: number;
+  todoUrgentWindowBonus: number;
+  criticalThreshold: number;
+  highThreshold: number;
+  mediumThreshold: number;
+}
+
+export interface TaskRiskItem {
+  taskId: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  dueDateKey: string | null;
+  daysUntilDue: number | null;
+  assignee: {
+    id: string;
+    name: string;
+    avatarColor: string;
+  } | null;
+  openBlockerCount: number;
+  incompletePrerequisiteCount: number;
+  score: number;
+  level: RiskLevel;
+  reasons: string[];
+}
+
+export interface RiskOverview {
+  timezone: string;
+  todayDate: string;
+  rules: RiskRules;
+  summary: {
+    totalActiveTasks: number;
+    onTrackCount: number;
+    criticalCount: number;
+    highCount: number;
+    mediumCount: number;
+    lowCount: number;
+  };
+  risks: TaskRiskItem[];
+  generatedAt: string;
+}
+
 export type ActivityAction =
   | 'PROJECT_CREATED'
   | 'PROJECT_UPDATED'
@@ -406,7 +503,9 @@ export type NotificationType =
   | 'PROJECT_UPDATED'
   | 'BLOCKER_REPORTED'
   | 'BLOCKER_RESOLVED'
-  | 'STANDUP_SUBMITTED';
+  | 'STANDUP_SUBMITTED'
+  | 'DECISION_RECORDED'
+  | 'DEADLINE_RISK';
 
 export interface NotificationItem {
   id: string;

@@ -7,7 +7,9 @@ import { ToastProvider } from './context/ToastContext';
 import { LandingPage } from './pages/LandingPage';
 import { BlockersPage } from './pages/app/BlockersPage';
 import { DashboardPage } from './pages/app/DashboardPage';
+import { DecisionsPage } from './pages/app/DecisionsPage';
 import { ProjectBoardPage } from './pages/app/ProjectBoardPage';
+import { RisksPage } from './pages/app/RisksPage';
 import { SettingsPage } from './pages/app/SettingsPage';
 import { StandupsPage } from './pages/app/StandupsPage';
 import { TeamPage } from './pages/app/TeamPage';
@@ -49,6 +51,8 @@ export function App() {
             <Route element={<ProtectedRoute requireWorkspace={true} />}>
               <Route path="/app" element={<AppShell />}>
                 <Route index element={<DashboardPage />} />
+                <Route path="risks" element={<RisksPage />} />
+                <Route path="decisions" element={<DecisionsPage />} />
                 <Route path="standups" element={<StandupsPage />} />
                 <Route path="workload" element={<WorkloadPage />} />
                 <Route path="blockers" element={<BlockersPage />} />

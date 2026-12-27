@@ -3,6 +3,7 @@ import * as activityController from '../controllers/activityController';
 import * as blockerController from '../controllers/blockerController';
 import * as commentController from '../controllers/commentController';
 import * as dependencyController from '../controllers/dependencyController';
+import * as m5Controller from '../controllers/m5Controller';
 import * as memberController from '../controllers/memberController';
 import * as standupController from '../controllers/standupController';
 import * as taskController from '../controllers/taskController';
@@ -20,6 +21,13 @@ import {
 } from '../validators/blockerValidators';
 import { activityQuerySchema, createCommentSchema } from '../validators/collabValidators';
 import { addDependencySchema } from '../validators/dependencyValidators';
+import {
+  createDecisionSchema,
+  decisionQuerySchema,
+  riskNotifySchema,
+  riskQuerySchema,
+  updateDecisionSchema,
+} from '../validators/m5Validators';
 import {
   createStandupSchema,
   standupDateQuerySchema,
@@ -252,6 +260,45 @@ router.patch(
   requireWorkspaceMember(),
   validateBody(updateStandupSchema),
   standupController.editStandup
+);
+
+// Team Decision Log (with immutable revision history & optimistic versioning)
+router.get(
+  '/:workspaceId/decisions',
+  requireWorkspaceMember(),
+  validateQuery(decisionQuerySchema),
+  m5Controller.getDecisions
+);
+router.get(
+  '/:workspaceId/decisions/:decisionId',
+  requireWorkspaceMember(),
+  m5Controller.getDecisionDetail
+);
+router.post(
+  '/:workspaceId/decisions',
+  requireWorkspaceMember(),
+  validateBody(createDecisionSchema),
+  m5Controller.postDecision
+);
+router.patch(
+  '/:workspaceId/decisions/:decisionId',
+  requireWorkspaceMember(),
+  validateBody(updateDecisionSchema),
+  m5Controller.patchDecision
+);
+
+// Deadline Risk Detection (deterministic, workspace-timezone-aware, idempotent alerts)
+router.get(
+  '/:workspaceId/risks',
+  requireWorkspaceMember(),
+  validateQuery(riskQuerySchema),
+  m5Controller.listRisks
+);
+router.post(
+  '/:workspaceId/risks/notify',
+  requireWorkspaceMember(),
+  validateBody(riskNotifySchema),
+  m5Controller.notifyRisks
 );
 
 // Project activity feed (read-only / immutable via API)

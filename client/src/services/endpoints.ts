@@ -3,6 +3,8 @@ import type {
   BlockerItem,
   BlockerSeverity,
   BlockerStatus,
+  DecisionItem,
+  DecisionStatus,
   InvitationPreview,
   InvitationRole,
   NotificationItem,
@@ -10,6 +12,8 @@ import type {
   Project,
   ProjectPriority,
   ProjectStatus,
+  RiskLevel,
+  RiskOverview,
   StandupDashboard,
   StandupEntry,
   StandupHistoryDay,
@@ -442,6 +446,81 @@ export const standupApi = {
     return apiRequest<{ entry: StandupEntry }>(
       `/workspaces/${workspaceId}/standups/${standupId}`,
       { method: 'PATCH', body: input }
+    );
+  },
+};
+
+export const decisionApi = {
+  list(
+    workspaceId: string,
+    params?: { search?: string; projectId?: string; status?: DecisionStatus | 'ALL' }
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set('search', params.search);
+    if (params?.projectId) qs.set('projectId', params.projectId);
+    if (params?.status) qs.set('status', params.status);
+    const query = qs.toString();
+    return apiRequest<{ decisions: DecisionItem[] }>(
+      `/workspaces/${workspaceId}/decisions${query ? `?${query}` : ''}`
+    );
+  },
+  get(workspaceId: string, decisionId: string) {
+    return apiRequest<{ decision: DecisionItem }>(
+      `/workspaces/${workspaceId}/decisions/${decisionId}`
+    );
+  },
+  create(
+    workspaceId: string,
+    input: {
+      title: string;
+      context: string;
+      optionsConsidered?: string;
+      finalDecision: string;
+      reasoning?: string;
+      projectId?: string | null;
+      status?: DecisionStatus;
+    }
+  ) {
+    return apiRequest<{ decision: DecisionItem }>(`/workspaces/${workspaceId}/decisions`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  update(
+    workspaceId: string,
+    decisionId: string,
+    input: {
+      expectedVersion: number;
+      title?: string;
+      context?: string;
+      optionsConsidered?: string;
+      finalDecision?: string;
+      reasoning?: string;
+      projectId?: string | null;
+      status?: DecisionStatus;
+    }
+  ) {
+    return apiRequest<{ decision: DecisionItem }>(
+      `/workspaces/${workspaceId}/decisions/${decisionId}`,
+      { method: 'PATCH', body: input }
+    );
+  },
+};
+
+export const riskApi = {
+  getOverview(workspaceId: string, params?: { projectId?: string; level?: RiskLevel }) {
+    const qs = new URLSearchParams();
+    if (params?.projectId) qs.set('projectId', params.projectId);
+    if (params?.level) qs.set('level', params.level);
+    const query = qs.toString();
+    return apiRequest<RiskOverview>(
+      `/workspaces/${workspaceId}/risks${query ? `?${query}` : ''}`
+    );
+  },
+  notify(workspaceId: string, projectId?: string) {
+    return apiRequest<{ alertedCount: number; todayDate: string }>(
+      `/workspaces/${workspaceId}/risks/notify`,
+      { method: 'POST', body: projectId ? { projectId } : {} }
     );
   },
 };

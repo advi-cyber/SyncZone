@@ -3,6 +3,7 @@ import type { Server } from 'socket.io';
 import type { ActivityLogDTO } from '../services/activityService';
 import type { BlockerDTO } from '../services/blockerService';
 import type { TaskCommentDTO } from '../services/commentService';
+import type { DecisionDTO } from '../services/decisionService';
 import type { NotificationDTO } from '../services/notificationService';
 import type { StandupEntryDTO } from '../services/standupService';
 import type { TaskDTO } from '../services/taskService';
@@ -35,7 +36,10 @@ export type RealtimeEventName =
   | 'blocker:updated'
   | 'blocker:resolved'
   | 'standup:submitted'
-  | 'standup:updated';
+  | 'standup:updated'
+  | 'decision:created'
+  | 'decision:updated'
+  | 'risk:updated';
 
 let ioInstance: Server | null = null;
 
@@ -281,6 +285,46 @@ export function emitStandupEvent(
     eventName,
     buildEnvelope({ workspaceId, actorId, data: { entry } })
   );
+}
+
+/**
+ * Emits decision events strictly to authorized users' personal rooms
+ * (all workspace members for workspace-level decisions; OWNER/ADMIN + project.memberIds
+ * for project-scoped decisions) so private-project decisions never leak.
+ */
+export function emitDecisionEvent(
+  eventName: 'decision:created' | 'decision:updated',
+  workspaceId: string,
+  actorId: string,
+  decision: DecisionDTO,
+  authorizedUserIds: string[]
+): void {
+  if (!ioInstance || authorizedUserIds.length === 0) return;
+  const envelope = buildEnvelope({
+    workspaceId,
+    projectId: decision.projectId ?? undefined,
+    actorId,
+    data: { decision },
+  });
+  const uniqueIds = Array.from(new Set(authorizedUserIds));
+  for (const uid of uniqueIds) {
+    ioInstance.to(userRoom(uid)).emit(eventName, envelope);
+  }
+}
+
+export function emitRiskUpdated(
+  workspaceId: string,
+  actorId: string,
+  projectId: string | undefined,
+  data: { alertedCount: number },
+  authorizedUserIds: string[]
+): void {
+  if (!ioInstance || authorizedUserIds.length === 0) return;
+  const envelope = buildEnvelope({ workspaceId, projectId, actorId, data });
+  const uniqueIds = Array.from(new Set(authorizedUserIds));
+  for (const uid of uniqueIds) {
+    ioInstance.to(userRoom(uid)).emit('risk:updated', envelope);
+  }
 }
 
 /**

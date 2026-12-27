@@ -1,12 +1,12 @@
 # SyncZone Development Progress
 
-Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers, Workload Balancer & Async Standups)
+Last updated: Phase 4 COMPLETE and verified (Milestones 1–5)
 
 ## Phase Roadmap
 - [x] **Phase 1: Foundation** — Setup, MongoDB Atlas config, Auth, Onboarding, Design System, Landing Page, Dashboard Shell, Settings
 - [x] **Phase 2: Core SaaS Functionality** — Member management, single-use hashed invitations, RBAC (`OWNER`/`ADMIN`/`MEMBER`), concurrency-safe quota locks, project edit/archive/restore, task CRUD, native HTML5 drag-and-drop Kanban board
 - [x] **Phase 3: Live Sync & Alerts** — Socket.IO auth & rooms, live task/project/comment/activity/notification sync, multi-tab presence, task comments with `@email` mentions, persistent notifications, read-only activity feed, security hardening, and documentation
-- [ ] **Phase 4: Differentiating Features** — Task Dependencies (M1), Blocker Detection (M2), Smart Workload Balancer (M3), and Async Daily Standups (M4) complete; remaining: Deadline Risk Alerts, Team Decision Log
+- [x] **Phase 4: Differentiating Features** — Task Dependencies (M1), Blocker Detection (M2), Smart Workload Balancer (M3), Async Daily Standups (M4), Team Decision Log & Deadline Risk Detection (M5)
 - [ ] **Phase 5: Monetization & SaaS Architecture** — Full entitlement service, usage dashboards, demo-mode billing adapter, provider boundary for Stripe/Razorpay webhooks
 - [ ] **Phase 6: Quality & Launch Readiness** — Calendar, Analytics (`recharts`), security audit, expanded test coverage, deployment configs & docs
 
@@ -42,6 +42,11 @@ Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers,
   - **Notifications & Live Sync:** Added `STANDUP_SUBMITTED` notification (deduped via `dedupeKey`, excludes submitter) and `standup:submitted` / `standup:updated` Socket.IO events targeting `workspace:{workspaceId}`.
   - **Frontend:** Added `StandupsPage.tsx` at `/app/standups`, `Standups` nav link in `AppShell.tsx`, `standupApi` in `endpoints.ts`, timezone selector in `SettingsPage.tsx`, missing-members display, history pagination, stale-event protection, and synchronous workspace-switch date reset.
   - **Tests:** Added `server/tests/standups.test.ts` (3 tests) and `client/src/test/phase4-m4.test.tsx` (2 tests).
+- **Milestone 5 — Team Decision Log & Deadline Risk Detection:**
+  - **Team Decision Log (`Decision.ts`, `decisionService.ts`):** Workspace-level or project-scoped decisions with `ACTIVE`/`SUPERSEDED` status, immutable `revisions[]` history preserving every previous version (editor + timestamp + version), `OWNER`/`ADMIN` edit any, `MEMBER` create workspace-level/assigned-project & edit own only (`403 DECISION_EDIT_FORBIDDEN`). Atomic transactional updates via `runSnapshotTransaction` with mandatory `expectedVersion` (`409 DECISION_VERSION_CONFLICT`). `DECISION_RECORDED` notifications (deduped, excludes actor), authorized `decision:created`/`decision:updated` Socket.IO emissions, `Deleted user` fallback, and solo-workspace cleanup on account deletion.
+  - **Deadline Risk Detection (`riskService.ts`):** Deterministic, workspace-timezone-aware engine reusing M4's `getLocalDateKey`. Excludes `DONE` tasks and `ARCHIVED` projects. Scores overdue (`+4`), due today (`+3`), due ≤3 days (`+2`), open blockers (`+2.5`), incomplete prerequisites (`+1.5`), urgent (`+2`)/high (`+1`), and `TODO` in due window (`+0.5`) into `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` with plain-language reasons. Zero auto-mutation. Idempotent `POST /risks/notify` sends `DEADLINE_RISK` alerts deduplicated per task/level/day/recipient and emits `risk:updated`.
+  - **Frontend:** Added `DecisionsPage.tsx` (`/app/decisions`) and `RisksPage.tsx` (`/app/risks`), nav links in `AppShell.tsx`, `decisionApi` & `riskApi` in `endpoints.ts`, and socket subscriptions in `SocketContext.tsx`.
+  - **Tests:** Added `server/tests/m5.test.ts` (3 tests on single-node WiredTiger `MongoMemoryReplSet`) and `client/src/test/phase4-m5.test.tsx` (2 tests).
 
 ## Phase 3 Completed Milestones
 - **Milestone 1 — Dependencies & Models:** Installed `socket.io` (server) & `socket.io-client` (client); added `TaskComment`, `Notification` (partial unique `dedupeKey` index, `select: false`), `ActivityLog` (immutable), `collabValidators.ts`, and safe `authService.deleteUserAccount` cleanup preserving shared-workspace history.
@@ -59,7 +64,7 @@ Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers,
 ## Verified Automated Test & Build Results
 - **Backend typecheck (`npm --prefix server run typecheck`):** **PASS** (0 errors)
 - **Backend build (`npm --prefix server run build`):** **PASS**
-- **Backend tests (`npm --prefix server run test`):** **10 test files passed, 54/54 tests passed** (`15.39s`)
+- **Backend tests (`npm --prefix server run test`):** **11 test files passed, 57/57 tests passed** (`8.68s`)
   - `tests/auth.test.ts` (9/9)
   - `tests/workspace.test.ts` (2/2)
   - `tests/team.test.ts` (7/7)
@@ -70,9 +75,10 @@ Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers,
   - `tests/blockers.test.ts` (6/6)
   - `tests/workload.test.ts` (4/4)
   - `tests/standups.test.ts` (3/3)
+  - `tests/m5.test.ts` (3/3)
 - **Frontend typecheck (`npm --prefix client run typecheck`):** **PASS** (0 errors)
-- **Frontend build (`npm --prefix client run build`):** **PASS** (`9.26s`, HTML 0.93 kB, CSS 45.70 kB / 8.20 kB gzip, JS 526.13 kB / 146.61 kB gzip)
-- **Frontend tests (`npm --prefix client run test`):** **9 test files passed, 31/31 tests passed** (`10.01s`)
+- **Frontend build (`npm --prefix client run build`):** **PASS** (`5.72s`, HTML 0.93 kB, CSS 46.40 kB / 8.28 kB gzip, JS 550.18 kB / 151.05 kB gzip)
+- **Frontend tests (`npm --prefix client run test`):** **10 test files passed, 33/33 tests passed** (`5.87s`)
   - `src/test/app.test.tsx` (3/3)
   - `src/test/phase2.test.tsx` (4/4)
   - `src/test/phase3-m4.test.tsx` (5/5)
@@ -82,6 +88,7 @@ Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers,
   - `src/test/phase4-m2.test.tsx` (5/5)
   - `src/test/phase4-m3.test.tsx` (3/3)
   - `src/test/phase4-m4.test.tsx` (2/2)
+  - `src/test/phase4-m5.test.tsx` (2/2)
 
 ## Known Limitations & Remaining Manual Steps
 - **Replica set required for M1, M2 & M3 transactions:** `withProjectDependencyTransaction`, the `createBlocker` / `DONE` guard, and `applyWorkloadReassignment` (`runSnapshotTransaction`) require a MongoDB replica set (including MongoDB Atlas M0+). Standalone MongoDB deployments fail fast with `503 TRANSACTIONS_UNSUPPORTED` rather than falling back to an unsafe lock. `deleteProjectTask` remains non-transactional so unrelated test suites stay on standalone `MongoMemoryServer`.
@@ -91,8 +98,9 @@ Last updated: Phase 4 Milestone 4 complete and verified (Dependencies, Blockers,
 - **Notification list window:** Bell dropdown fetches the 20 latest notifications (`limit=20`); full paginated notification history page is deferred.
 - **Project activity scope:** Tracks project, task, comment, dependency, and blocker events; workspace-level membership/invitation events are not logged in `ActivityLog` yet.
 - **Resolved blockers are immutable:** Reopening a resolved blocker is intentionally disallowed; recurring impediments require reporting a new blocker record.
-- **Workload deadline timezone & chunk size:** Workload overdue/due-soon checks currently remain on UTC calendar days (`Standups` use the configured workspace IANA timezone). Vite reports a non-blocking >500 kB JS bundle notice (`526.13 kB` minified / `146.61 kB` gzip); route-level code splitting can be added in Phase 6.
+- **Workload deadline timezone & chunk size:** Workload overdue/due-soon checks remain on UTC calendar days (`Standups` and `Deadline Risks` use the configured workspace IANA timezone). Vite reports a non-blocking >500 kB JS bundle notice (`550.18 kB` minified / `151.05 kB` gzip); route-level code splitting is recommended in Phase 6.
 - **Standup history missing members:** `missingMembers` reflects current `WorkspaceMember` records without an entry on the queried date (historical membership rosters are not snapshotted).
+- **Risk alerts trigger:** `POST /api/workspaces/:workspaceId/risks/notify` is triggered on demand (no background cron scheduler yet), deduplicated per task/level/day/recipient.
 
 ## Next Step
-- **Phase 4 — Remaining Milestones:** Deadline Risk Alerts and Team Decision Log.
+- **Phase 5 — Monetization & SaaS Architecture:** Pricing page enhancements, entitlement service, usage dashboards, demo-mode billing adapter, and Stripe/Razorpay webhook boundary.

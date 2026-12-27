@@ -66,6 +66,9 @@ const SUBSCRIBED_EVENTS = [
   'blocker:resolved',
   'standup:submitted',
   'standup:updated',
+  'decision:created',
+  'decision:updated',
+  'risk:updated',
 ] as const;
 
 export function SocketProvider({ children }: { children: ReactNode }) {

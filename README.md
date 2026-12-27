@@ -11,7 +11,7 @@ It focuses on three problems small teams hit every day:
 
 ---
 
-## Current Status: Phase 4 M1–M4 Complete (Dependencies, Blockers, Workload & Standups)
+## Current Status: Phase 4 Complete (Dependencies, Blockers, Workload, Standups, Decisions & Risks)
 
 See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone history, verified test counts, security notes, and remaining roadmap.
 
@@ -31,6 +31,7 @@ See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) for the milestone histo
   - **M2 — Blocker Detection:** Manual impediment records with severity, immutable resolved history, atomic resolution, `409 TASK_BLOCKED` completion guard (serialized with `createBlocker` via `runSnapshotTransaction`), `Blockers` tab, Kanban badges/filter, and workspace `/app/blockers` page.
   - **M3 — Smart Workload Balancer (`/app/workload`):** Deterministic, explainable rule-based scoring over active (non-`DONE`) tasks: priority (`LOW=1`, `MEDIUM=2`, `HIGH=3`, `URGENT=4`) + status (`TODO=0`, `IN_PROGRESS=+1`, `REVIEW=+0.5`) + UTC deadline urgency (overdue `+2`, due ≤3 days `+1`) + open blocker (`+1.5`). Classifies members as `OVERLOADED` (≥8 pts or ≥6 pts and ≥avg+3), `BALANCED`, or `UNDERUTILIZED` (≤max(2, avg−3)). Deprioritizes blocker- and dependency-blocked tasks in recommendations (with clear prerequisite explanations) and omits member emails from the workload DTO. Confirmed reassignments run inside a MongoDB snapshot transaction (`POST /api/workspaces/:workspaceId/workload/reassign`, mandatory `expectedUpdatedAt`, atomic `project.memberIds` `$addToSet`, `409 REASSIGN_CONFLICT`).
   - **M4 — Async Daily Standups (`/app/standups`):** Workspace IANA `timezone` setting (`OWNER`/`ADMIN` configurable in Settings), timezone snapshot per submission, unique `{ workspaceId, userId, standupDate }` index (one entry per member per local calendar day, even concurrently), strict author-only & today-only editing (`403 STANDUP_EDIT_FORBIDDEN`, `409 STANDUP_NOT_EDITABLE`), missing-members tracking, history pagination, `STANDUP_SUBMITTED` notifications, and live `standup:submitted` / `standup:updated` Socket.IO updates.
+  - **M5 — Team Decision Log & Deadline Risk Detection (`/app/decisions`, `/app/risks`):** Workspace- or project-scoped decisions with immutable `revisions[]` history, mandatory `expectedVersion` optimistic locking inside `runSnapshotTransaction` (`409 DECISION_VERSION_CONFLICT`), `DECISION_RECORDED` notifications, and authorized `decision:*` live updates. Deterministic workspace-timezone-aware deadline risk engine scoring overdue, due-soon, blockers, dependencies, and priority into `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` with explainable reasons and idempotent `POST /risks/notify` alerts.
 
 ---
 
@@ -173,8 +174,8 @@ npm --prefix client run test
 ```
 
 Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` for backend and mocked Socket.IO/REST for frontend):
-- **Backend:** `typecheck` PASS · `build` PASS · **`10` test files, `54/54` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3).
-- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 526.13 kB / 146.61 kB gzip) · **`9` test files, `31/31` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2).
+- **Backend:** `typecheck` PASS · `build` PASS · **`11` test files, `57/57` tests PASS** (`auth`: 9, `workspace`: 2, `team`: 7, `tasks`: 4, `comments`: 4, `realtime`: 5, `dependencies`: 10, `blockers`: 6, `workload`: 4, `standups`: 3, `m5`: 3).
+- **Frontend:** `typecheck` PASS · `build` PASS (`dist/assets/index-*.js` 550.18 kB / 151.05 kB gzip) · **`10` test files, `33/33` tests PASS** (`app`: 3, `phase2`: 4, `phase3-m4`: 5, `phase3-m5`: 4, `phase3-m6`: 2, `phase4-m1`: 3, `phase4-m2`: 5, `phase4-m3`: 3, `phase4-m4`: 2, `phase4-m5`: 2).
 
 ---
 
@@ -217,6 +218,10 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 | `GET` | `/api/workspaces/:workspaceId/standups/history` | Member | Cursor-paginated previous daily standup history |
 | `POST` | `/api/workspaces/:workspaceId/standups` | Member | Submit today's standup (unique per member/workspace/local date) |
 | `PATCH` | `/api/workspaces/:workspaceId/standups/:standupId` | Author | Edit own today's standup (`403` for others, `409` for past dates) |
+| `GET` / `POST` | `/api/workspaces/:workspaceId/decisions` | Member | List authorized / record workspace- or project-scoped decision |
+| `GET` / `PATCH` | `/api/workspaces/:workspaceId/decisions/:decisionId` | Authorized | View with revision history / edit with `expectedVersion` (`409 DECISION_VERSION_CONFLICT`) |
+| `GET` | `/api/workspaces/:workspaceId/risks` | Member | Deterministic timezone-aware deadline risk overview |
+| `POST` | `/api/workspaces/:workspaceId/risks/notify` | Member | Send deduplicated `DEADLINE_RISK` alerts for `CRITICAL`/`HIGH` tasks |
 
 ---
 
@@ -240,4 +245,4 @@ Latest verified results (against `mongodb-memory-server` / `MongoMemoryReplSet` 
 ## Known Limitations
 - **Email delivery:** Password reset and invitation links use the dev console logger in `server/src/services/emailService.ts`; configure SMTP / Resend before sending real emails in production.
 - **Single-instance presence:** Requires Redis adapter/store before running multiple backend instances.
-- **Upcoming phases:** Deadline Risk Alerts and Team Decision Log (remaining Phase 4); Billing & Entitlement UI (Phase 5); Calendar, Analytics, and Deployment configs (Phase 6).
+- **Upcoming phases:** Billing & Entitlement UI (Phase 5); Calendar, Analytics, code-splitting, and Deployment configs (Phase 6).
